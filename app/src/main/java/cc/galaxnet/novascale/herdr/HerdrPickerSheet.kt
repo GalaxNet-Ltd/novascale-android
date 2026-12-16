@@ -1,48 +1,63 @@
 /* Copyright (C) 2026 NovaScale contributors. SPDX-License-Identifier: Apache-2.0 */
 package cc.galaxnet.novascale.herdr
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.*
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cc.galaxnet.novascale.R
-import kotlin.math.roundToInt
+import cc.galaxnet.novascale.ui.NovaIcons
+import cc.galaxnet.novascale.ui.NovaPickerHeader
+import cc.galaxnet.novascale.ui.NovaPickerSheet
+import cc.galaxnet.novascale.ui.NovaVisitSummary
 
-/** Native medium/expanded detents, with content and actions sized to the visible part of the sheet. */
-@OptIn(ExperimentalMaterial3Api::class)
+// The status bar stays above the terminal while the navigation bar sits on the app sheet.
+internal val LocalHerdrTerminalBackground = staticCompositionLocalOf<Color?> { null }
+
+/** Keep the list flexible (weight with fill = false) and the footer inside the visible sheet. */
 @Composable
-internal fun HerdrPickerSheet(title: String, onDismiss: () -> Unit,
-    dismissLabel: Int = R.string.action_done, content: @Composable ColumnScope.() -> Unit) {
-    val expandOnOpen = LocalConfiguration.current.screenHeightDp < 600 * LocalDensity.current.fontScale
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = expandOnOpen)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        // Keep the full-height anchor available for dragging up. A full-height
-        // child alone would put its footer below the screen at the medium detent.
-        Box(Modifier.fillMaxWidth().fillMaxHeight()) {
-            Column(Modifier.fillMaxWidth().layout { measurable, constraints ->
-                // Read the offset during measurement so IME/anchor changes and
-                // the visible footer height are resolved in the same layout pass.
-                val offset = runCatching { sheet.requireOffset() }.getOrDefault(0f).roundToInt().coerceAtLeast(0)
-                val height = (constraints.maxHeight - offset).coerceAtLeast(0)
-                val child = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
-                layout(child.width, child.height) { child.placeRelative(0, 0) }
-            }) {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(dismissLabel)) }
-                }
-                content()
+internal fun HerdrPickerSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    dismissLabel: Int = R.string.action_done,
+    hostName: String? = null,
+    onRefresh: (() -> Unit)? = null,
+    onAdvanced: (() -> Unit)? = null,
+    busy: Boolean = false,
+    allowanceContent: @Composable () -> Unit = {},
+    allowMedium: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    NovaPickerSheet(onDismiss, statusBarBackground = LocalHerdrTerminalBackground.current, allowMedium = allowMedium) {
+        NovaPickerHeader(title, hostName, onDismiss, dismissLabel) {
+            if (onRefresh != null) IconButton(onClick = onRefresh, enabled = !busy) {
+                Icon(Icons.Outlined.Refresh, stringResource(R.string.herdr_refresh), Modifier.size(20.dp))
+            }
+            if (onAdvanced != null) IconButton(onClick = onAdvanced, enabled = !busy) {
+                Icon(NovaIcons.NavigationSettings, stringResource(R.string.herdr_advanced), Modifier.size(20.dp))
             }
         }
+        allowanceContent()
+        content()
     }
+}
+
+/** One accessible action opens the full shared visit policy without disturbing session selection. */
+@Composable
+internal fun HerdrVisitSummary(remaining: Int, reserved: Int, day: Long) {
+    val summary = if (remaining == 0) stringResource(R.string.herdr_visits_none_today)
+        else pluralStringResource(R.plurals.herdr_visits_left_today, remaining, remaining)
+    NovaVisitSummary(
+        summary, exhausted = remaining == 0, details = stringResource(R.string.herdr_visit_details),
+        explanation = stringResource(R.string.pro_herdr_remaining, remaining, reserved), day = day,
+    )
 }

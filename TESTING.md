@@ -1,5 +1,58 @@
 # NovaScale Android MVP Test Guide
 
+## Tailnet handshake and SSH sessions
+
+Run `go test ./...` in `native/nova-tailnet-go` with the compiler in
+`go.toolchain`. The local API fixtures exercise both WireGuard protocols,
+missing and historical status, peer identity, timeouts and cancellation.
+The `details` instrumentation suite checks the Ping screen and version label.
+For a live check, open an SSH connection to a compatible peer before running
+Ping. A discovery ping by itself may leave the handshake unavailable. Repeat
+with a standard WireGuard session, an idle peer, IPv6 and a relay.
+
+On a disposable device with both community debug APKs installed, run the
+following from the Android checkout. The host needs Python 3.11 or later,
+Paramiko, tmux and adb. The script starts an isolated loopback SSH server
+with a temporary host key, a private tmux socket and simulated Herdr responses.
+
+```bash
+python3 scripts/test-ssh-shell.py --serial emulator-5556
+python3 scripts/test-ssh-shell.py --serial emulator-5556 --herdr /path/to/herdr
+```
+
+The second run requires pexpect and Herdr 0.9.5. It creates a named session
+in an empty temporary home, reads its real inventory, verifies the Android
+detach shortcut and runs it against the client. The server must stay alive
+until the fixture stops it.
+
+The SSH checks replace and clear the disposable device's clipboard. They
+exercise accessory Paste in a plain shell, tmux and a legacy Herdr client.
+The in-memory SFTP fixture checks file bytes, permissions and unique
+paths. It rejects unexpected terminal input, a stale path, or an extra
+Enter. A missing host key must block the upload before a new connection.
+Check that detaching the client keeps **Copy path** available and disables
+**Paste path** for the replacement shell.
+
+For a manual check, copy one document in an Android file manager that
+provides a readable clipboard URI. Tap **Paste** above the SSH keyboard,
+switch tabs during a slow upload, and return to the original tab. The
+path must never appear in the other tab. Repeat with an image, an ordinary
+URL, multiple files, a server without SFTP, and Back during transfer.
+Only a confirmed upload should offer a path. Use a disposable SSH host.
+
+Check plain and opted-in startup, a missing executable, actual tmux detach,
+Herdr client exit, exact reconnect, a missing target, stale input rejection
+and shell exit. The controller test advances its clock through short and long
+absences. At 30,000 ms a return must leave SSH untouched. After 30,001 ms
+two returning windows share one health check. A responsive tmux transport
+must survive the check and a simulated network handover. Check cancellation
+with the service active and expect one exact reattachment when a global
+reply times out. Returning after detach must keep the plain
+shell intact. On a live test host, confirm names and executable paths with
+spaces, new session creation, cancellation, a refused channel, host-key
+changes and multiple tabs with different selections. App Detach should retain
+the live tab. A remote client detach should return to a plain shell.
+
 ## Independent terminal renderer
 
 The terminal uses NovaScale's own cached Android surface; see
@@ -65,8 +118,9 @@ appear in debug upgrade sheets. **Debug: Herdr usage** immediately below them
 shows the local quota, partial foreground seconds, retained/active attachments,
 covered visits and next reset. Pro access leaves free counters visible while
 explaining that new Pro visits do not use them. There is no diagnostic quota reset.
-Free mode allows one tailnet, three custom groups and three meaningful Herdr
-visits daily. A visit counts after 30 accumulated seconds of connected foreground
+Free mode allows one tailnet, three custom groups, three shared native Herdr
+visits and three independent Remote Desktop visits daily. The debug settings
+show both ledgers. Day boundaries use local time. A visit counts after 30 accumulated seconds of connected foreground
 use. Check second-profile/fourth-group admission, legacy preservation and
 free-profile replacement. Reconnect, Sessions reopen and rotation must not spend
 another visit; explicit close/new attach may start another visit.
@@ -119,6 +173,83 @@ local-node fixture cannot prove remote account restoration or live routing.
 
 ## Herdr protocol and release checks
 
+### Picker checks
+
+Install the Community debug app and its Android test package on an isolated
+emulator. The picker suite uses synthetic choices and opens no SSH connections.
+
+```bash
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e suite herdr-pickers \
+  cc.galaxnet.novascale.community.debug.test/cc.galaxnet.novascale.browser.ProxyInstrumentation
+```
+
+Run first in portrait at normal text size. Verify that two equal terminal
+labels expose distinct pin actions and that the selected terminal is announced.
+Open Pinned from the connected terminal menu and switch to Machines. The
+selector should identify the current section and the creation action should
+identify the connected Core host. Compare short and scrolling lists.
+
+Repeat in landscape with the system font scale at 200%. Check that the first
+destination and the footer are usable together. Open the visit details and
+the TUI name editor. Check the full policy, available and exhausted counts,
+keyboard visibility, scroll range and cancellation. Repeat in both app themes,
+English, Simplified Chinese and Traditional Chinese.
+
+### Native Herdr uploads
+
+Use an isolated emulator with both Community debug APKs installed. This
+suite replaces and clears the test device's clipboard.
+
+```bash
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e suite herdr-uploads \
+  cc.galaxnet.novascale.community.debug.test/cc.galaxnet.novascale.browser.ProxyInstrumentation
+```
+
+The suite covers image decoding, PNG size limits, cancellation, upload
+menus, accessibility actions, copy and dismissal, text and image paste,
+and hardware shortcuts. Also exercise the Android document picker in each
+native viewer. Select a file with spaces in its name, dismiss a selection,
+then repeat with an image copied from another Android app. Use **Upload
+clipboard image** or tap **Paste** with the image on the clipboard.
+
+Verify **Paste path** inserts the path once, quoted where needed, without
+pressing Enter or replacing the clipboard. Dismiss a receipt with Back.
+**Copy path** must copy the literal path and leave the terminal alone until
+the user taps **Paste**. Try a large camera JPEG under 8 MiB and verify
+the clipboard upload is scaled with the correct orientation. Upload the
+same image as a document to check its original bytes. Disconnect or switch targets
+during selection and check that no upload goes to the new target. Try a
+TUI server without SFTP and a Core without upload support. No failed or
+unconfirmed transfer should offer a path.
+
+### Herdr Core
+
+With both community debug APKs installed on a disposable emulator, use
+Python 3, Paramiko, adb and an absolute path to an external `hc` binary.
+
+```bash
+python3 scripts/test-herdr-core.py --serial emulator-5556 --hc /path/to/hc
+```
+
+The fixture starts an isolated local Core with a temporary home, socket
+and SSH credentials. It checks host-key mismatch, no-PTY discovery,
+framed inventory, shell creation, first paint, stale input rejection, switching,
+document and clipboard uploads, notification routing, resize, keyboard input
+and reconnect. It checks the PNG stored by Core and accepts only the
+explicit paste of that path followed by a clear-line gesture before the
+next fixture command.
+The Compose picker must recover the original shell, charge only foreground
+use and reconnect with the last slot in use. On Linux, also use
+`python3 scripts/test-herdr-core.py --host --hc /path/to/hc` for two
+isolated servers, a registered machine, Spaces, relay status and upload
+cancellation. The pinned Core version is documented in
+[the protocol record](third_party/herdr/README.md).
+The usage ledger is temporary. Confirm a separate host with saved credentials,
+an absent executable, a changed Core identity and a missing terminal before
+distribution. Each missing or changed target must require a new choice.
+
+### Herdr Remote
+
 Herdr actions, destinations and onboarding are shared by debug and release
 builds. Only the diagnostic usage panel and Pro overrides are debug-only.
 These focused checks do not certify the whole device/release matrix. The incoming
@@ -133,7 +264,22 @@ NOVA_HERDR_TEST_BIN=/path/to/herdr cargo test --locked \
 python3 scripts/test-herdr-native.py --serial emulator-5556 --herdr /path/to/herdr
 python3 scripts/test-herdr-native.py --serial emulator-5556 --herdr /path/to/herdr --stress
 python3 scripts/test-herdr-native.py --serial emulator-5556 --herdr /path/to/herdr --ui
+python3 scripts/test-herdr-native.py --serial emulator-5556 --herdr /path/to/herdr --ui --recovery
 ```
+
+The TUI `--ui` fixture uses an in-memory SFTP server. It checks a
+document and a PNG, private permissions, direct paste of the document path,
+the clipboard before and after **Copy path**, and explicit accessory paste
+of the image path into the live shell. Run only
+on a disposable test device.
+
+The recovery run leaves the app in the background for 65 seconds, then for
+two 32-second intervals. It checks that a healthy bridge survives, a stalled
+bridge reconnects and a probe stops when the last view detaches. Reopening
+the view must restore input to the same remote shell within the original visit.
+When notifications are allowed, the recovery run also checks the real foreground
+service and sends its Close all action. Use a disposable package with no other
+active connections.
 
 The live fixtures use a dedicated temporary XDG namespace and a uniquely
 identified disposable Herdr session. They do not attach to the user's default
@@ -298,11 +444,11 @@ without losing the selected filter. Check long names, large text, light/dark
 themes, screen-reader selection states, offline hosts and missing credentials.
 On either host type, verify Herdr is beside Terminal. In Herdr, inspect sessions
 before pressing Connect, create a named session, refresh, and edit the executable
-under Advanced. The session, workspace and agent pickers open at medium height
-and can expand; short windows/large text open expanded. Connect/New workspace
-must remain visible at both heights, with the list scrolling above the action.
-The `host-refinement` fixture checks medium/expanded geometry, explicit selection,
-dismissal without attachment and 180% text scaling. The `herdr-controls` fixture
+under Advanced. Short session, workspace and agent lists should fit their
+contents. Long lists should scroll above the visible actions. Connect must
+remain explicit even after choosing a new name or a stopped session.
+The `host-refinement` fixture covers selection, discovery, errors, dismissal
+without attachment and enlarged text. The `herdr-controls` fixture
 also verifies that showing/completing navigation progress never moves the
 terminal and repeatedly opens the workspace sheet after software-keyboard use,
 keeping its bottom action visible. The live fixture types immediately after
@@ -386,9 +532,9 @@ server for each live check before public distribution.
 16. With a live shell, tap the leading **Detach** action in the accessory row. Return from Host Detail to Home. An **Active Sessions** section above **Hosts** must show a card containing the host, start time, and tab count. Tap that card and confirm the existing screen, every tab, and each shell return without a new SSH login banner. The terminal back arrow is a second detach affordance.
 17. Detach again, open the same host's detail screen, and tap **Terminal**. It must start a fresh SSH session rather than reattaching the card shown on Home. Detach the fresh session and confirm Home shows two independent Active Sessions cards for the host; closing one card must not close the other.
 18. Send a recognizable command, briefly switch Home or another app to the foreground, and return. The same process and shell must remain live, with output that arrived while NovaScale was backgrounded still visible.
-19. Under **Settings → Terminal**, enable **Keep sessions in background** and allow notifications. With at least one live terminal group, confirm Android shows the low-priority NovaScale terminal notification and reports `TerminalBackgroundService` as a `connectedDevice` foreground service. Disabling the setting or closing every group must stop it.
+19. Under **Settings → Background & notifications**, enable **Keep sessions in background** with notifications denied. Expect no permission prompt. Check the waiting state, active SSH and Herdr counts, and Android's `connectedDevice` foreground service. Enable **Terminal notifications** separately and allow notifications. Check the ongoing combined count and the channel settings after returning from Android. Try service loss and retry, a long absence, a network switch and closing all sessions. Disabling the setting or closing every session must stop the service.
 20. Tap the terminal header's **Open terminal in a new window** action, then place the two NovaScale document tasks side by side on a large-screen or multi-window device. The new activity must attach to the existing group rather than creating an SSH connection. Both views may render the session; only the currently focused window should determine PTY size.
-21. Use the notification's **Close all** action only in a disposable test. It must close every SSH runtime and remove the Active Sessions cards.
+21. Use the notification's **Close all** action only in a disposable test. It must close all local SSH and native Herdr connections and remove their Active Sessions cards. The remote multiplexer sessions should still exist on the host.
 
 Saved credentials are AES-GCM encrypted with a non-exportable Android Keystore key and excluded from backup/device transfer. Known-host SHA-256 fingerprints are persisted separately because they are not secrets.
 
@@ -519,6 +665,22 @@ declaration review, accessibility review, terminal selection and URL
 recognition, durable reconnect UX, expanded SFTP operations, and Play release
 preparation.
 
+## Terminal Find
+
+Use the isolated SSH and native Herdr fixture commands in this guide. The
+SSH fixture finds two matches separated by 110 lines of output, checks the
+selected highlight, moves both ways through history and reopens Find with
+Ctrl+Shift+F. The next expected PTY bytes are checked verbatim. The Herdr UI
+fixtures verify a selected highlight on the Core and Remote screens.
+
+The native frame fixture covers wrapped text, wide cells, screen changes,
+synchronized output, history, resize and live edits. The Kotlin decoder tests
+reject malformed positions, spans and packet sizes. Manual checks should also
+include large text, non-Latin queries, screen rotation, rapid tab changes and
+keyboard dismissal. Herdr Remote and alternate screens search the current
+screen only. A very broad query can exhaust the search budget and should
+recover when its text is narrowed.
+
 ## Terminal mouse reporting and touch gestures (2026-09-22)
 
 Run the no-login native/Android gesture fixture after installing both debug APKs:
@@ -530,6 +692,8 @@ adb shell am instrument -w -e suite mouse cc.galaxnet.novascale.community.debug.
 For the accessory keyboard, run `-e suite keyboard` with the same runner. This
 includes the mouse/clipboard regression fixture and checks native keyboard-mode
 push/pop, alternate-screen isolation and reset, legacy/enhanced Shift+Tab,
+xterm `modifyOtherKeys` level 2 on the accessory, IME Shift+Enter, hardware
+Ctrl+Enter, Kitty precedence and return to the ordinary key encoding,
 bracketed newline, discrete arrows, drag direction/repeat/dead-zone, cancellation,
 tab disposal, simulated lifecycle suspension, and one-shot Shift through IME and hardware input. It uses synthetic
 text with no SSH login. Live Codex interaction and physical touch ergonomics
@@ -668,18 +832,19 @@ adb shell am instrument -w -e suite session-resume cc.galaxnet.novascale.communi
 
 ## libghostty-vt dependency updates
 
-The Android build pins `vt-1.0.0` and Zig 0.17.0. On an engine update, rebuild
+The Android build pins `vt-1.1.0` and Zig 0.17.0. On an engine update, rebuild
 both native ABIs and run `scripts/verify-debug-apk.sh` on the resulting APK
 (use an absolute APK path). Run the `keyboard`, `mouse` and `graphics`
 instrumentation suites against that APK; these exercise the packaged Ghostty
 library and Canvas, not a host-side fallback terminal.
 
 The native probe reached by `keyboard` checks exact color replies for fragmented
-queries, a set/query within one read, theme resets and an unset Android theme;
-cell-size reporting after resize; SSH history exceeding the upstream byte-limit
-default; and Herdr's zero local history. Graphics includes Unicode and relative
-placements, parent deletion, clipped oversized source crops, explicit animation-frame selection,
-image-generation replacement, resource caps and software/hardware pixel checks.
+queries, a set/query within one read, theme resets and an unset Android theme.
+It also checks cell-size reporting after resize, SSH history exceeding the upstream
+byte-limit default and Herdr Remote's zero local history. Graphics includes Unicode
+and relative placements, parent deletion, clipped oversized source crops, explicit
+animation-frame selection, image-generation replacement, resource caps and
+software/hardware pixel checks.
 The isolated `scripts/test-herdr-native.py --ui --flavor community` fixture
 checks actual Herdr input, detach/reconnect and close/replace across host entries.
 These complement, rather than replace, the physical device/page-size matrix.
@@ -693,10 +858,11 @@ The Rust/NDK link rejects unresolved symbols; the Zig adapter installs and Rust
 links the pinned simdutf and Highway static libraries explicitly. Verify the APK
 still has 16 KiB alignment and packages both dependency license notices.
 
-Herdr scrolling deliberately keeps Ghostty's local history disabled: the remote
-pane owns that history. Rust tests cover pane hit-testing, application/popup
-wheel routing, stale geometry rejection, and ordered relative input during
-rapid gestures, direction reversals and delayed surfaces. History wheel events
+Herdr Core keeps up to 2,000 lines of local history. Herdr Remote keeps local
+history disabled because the remote pane owns it. Rust tests cover pane
+hit-testing, application/popup wheel routing, stale geometry rejection, and
+ordered relative input during rapid gestures, direction reversals and delayed
+surfaces. History wheel events
 use the negotiated semantic input codec; they do not derive absolute destinations
 from displayed scroll metrics or wait for endpoint acknowledgements. The live UI
 fixture checks exact accumulated distances for rapid wheel bursts and reversals.
@@ -770,3 +936,100 @@ default `browser` suite for authenticated HTTP/CONNECT and lifecycle behavior.
 Manually check Go after connecting a real tailnet, disable Local proxy in the
 global Settings page and enter Browser, then cancel and explicitly enable it.
 Existing external-client proxy credentials must survive the identity fix.
+
+## Local terminal alerts
+
+Use a disposable emulator with Community debug and its test APK installed.
+The permission commands below change the test app’s notification grant.
+On API 28 run only the last instrumentation command.
+
+```bash
+app=cc.galaxnet.novascale.community.debug
+runner="$app.test/cc.galaxnet.novascale.browser.ProxyInstrumentation"
+adb shell pm revoke "$app" android.permission.POST_NOTIFICATIONS
+adb shell am instrument -w -e suite terminal-alerts -e notificationPermission denied "$runner"
+adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+adb shell am instrument -w -e suite terminal-alerts -e notificationPermission granted "$runner"
+```
+
+Check for an explicit PASS in the instrumentation stream. The test verifies
+host and title previews, lock-screen redaction, title opt-out, separate
+notification groups, foreground banners, exact tab routing, one-shot
+redemption, stale taps and opt-out. The SSH fixture above sends fragmented
+OSC 7501, repeated statuses and untrusted text. It also checks mode 1004,
+the Herdr API subscription, idle completion evidence, duplicates, channel
+refusal and teardown. It verifies OSC 9;4 and OSC 7501 progress as well as
+the title of each alert when the prompt resets it in the same SSH read.
+Core checks cover an unfocused terminal finishing
+work and a later permission request.
+
+For a live check, allow notifications, enable **Keep sessions in background**
+and **Terminal notifications**, then start a delayed agent turn. Press Home
+while it runs. Expect one completion notification alongside the ongoing
+session notification. Tap it to return to the original tab or pane. Repeat
+with the session visible and expect no alert for that destination. Exercise
+plain SSH, Herdr through the SSH picker, native Herdr Remote and native
+Core separately. For each, detach to the host list before pressing Home
+and tap the completion text directly in the collapsed Android notification
+shade. Verify the original live destination opens and the completion row
+disappears. The ongoing session notification should remain available.
+Check that an SSH tab rename overrides a remote title and that toggling
+progress leaves the terminal dimensions unchanged.
+Verify channel revocation, lock screen privacy, simultaneous windows and
+process death on real devices.
+
+## Remote Desktop
+
+Use an isolated test profile. The fixture creates a temporary direct host,
+uses adb reverse with a loopback-only server and removes its host entry.
+Install Python 3, FFmpeg with libvpx, adb, the Community debug APK and its
+instrumentation APK.
+
+```bash
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e suite herdr-host-ui \
+  cc.galaxnet.novascale.community.debug.test/cc.galaxnet.novascale.browser.ProxyInstrumentation
+```
+
+The host check opens the connection sheet on a discovered peer and a saved
+direct host. It checks the separate window, route, default desktop port,
+password visibility, help, dismissal and unchanged visit count. Repeat the
+[Herdr picker checks](#picker-checks) after changing the shared picker layout.
+With the keyboard open, verify that the form scrolls above Connect. Dismiss
+by swiping down and with Back, then check that the host kept its scroll
+position and an unsaved password is gone when the sheet reopens.
+
+```bash
+python3 scripts/test-desktop.py --serial emulator-5556
+```
+
+The host verifies the challenge response, video acknowledgments, heartbeat,
+mouse position and IME text. Android checks approval, wrong passwords, VP8
+presentation on an actual TextureView, permission revocation, stale input,
+Keystore scope, one-time passwords, help, foreground recovery and cleanup.
+Healthy one-time logins must survive a long absence. The fixture stops video
+to verify a fresh login for saved credentials and a prompt for one-time ones.
+The controls check enters the connection sheet, verifies that an invalid port
+disables Connect and submits a one-time password to the synthetic host.
+It uses three generated Windows displays. On the first display it pinches
+to 4× and pans upward, then compares toolbar pixels against the fitted view.
+The title and controls must remain visible and the menu must restore the
+fitted view. Run in portrait and landscape with a software keyboard. Check
+that the desktop remains visible while typing, the shortcuts stay clear of
+the controls and the mouse returns on dismissal.
+
+The second display has a negative origin and sends just one blue frame.
+Verify that the new frame appears and a click reaches the second display.
+Sending Windows+Tab followed by Tab should use the modifier once.
+The third monitor stays blank. Expect input to stay
+blocked until a fresh picture from the previous monitor arrives. The final
+switch goes back to the primary monitor.
+Use the [stock host fixture](third_party/rdweb/README.md) to verify
+interoperability with the upstream server and a real X display.
+
+On the device matrix, check the configured route, offline password removal,
+credential cleanup after deleting a host or profile, display changes, zoom,
+rotation, physical mouse, keyboard shortcuts, IME and view-only behavior.
+For a tailnet host, open connection information and verify Direct and DERP
+paths. Check a switch to another profile while authentication is pending.
+On a slow route, ensure a silent video stream times out, decoder fallback
+requests a keyframe and usage pauses until a new picture appears.

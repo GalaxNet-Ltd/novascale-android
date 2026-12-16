@@ -8,7 +8,7 @@
   The selected upstream `LICENSE-BSD3` is retained verbatim and included in the
   app's third-party notices.
 
-Built through the `pkg/highway` adapter in the pinned libghostty-vt 1.0.0 source.
+Built through the `pkg/highway` adapter in the pinned libghostty-vt 1.1.0 source.
 Ghostty provides the CPU dispatch/runtime adaptation and uses Highway for its
 accelerated terminal parsing, byte search and codepoint-width helpers. The
 Android build keeps baseline CPU targets and upstream runtime feature detection.

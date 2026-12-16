@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shell_startup">SSH terminal sessions</string>
+    <string name="shell_startup_help">Choose a remote session when opening a tab. Detaching from the remote session returns you to a shell in the same tab.</string>
+    <string name="shell_detect">Detect %1$s sessions</string>
+    <string name="shell_herdr_tui">Herdr TUI</string>
+    <string name="shell_path">%1$s executable</string>
+    <string name="shell_path_hint">Leave blank to find it automatically.</string>
+    <string name="shell_path_invalid">Enter an absolute path on the host, or leave it blank.</string>
+    <string name="shell_opening">Opening session…</string>
+    <string name="shell_choose">Choose an SSH session</string>
+    <string name="shell_plain">Plain shell</string>
+    <string name="shell_new_action">New session</string>
+    <string name="shell_attach">Attach with %1$s</string>
+    <string name="shell_new">New %1$s session</string>
+    <string name="shell_provider_sessions">%1$s sessions</string>
+    <string name="shell_provider_count">%1$s (%2$d)</string>
+    <string name="shell_empty">No running %1$s sessions.</string>
+    <string name="shell_unavailable">No session tools are available.</string>
+    <string name="shell_invalid">Choose a different session name.</string>
+    <string name="shell_duplicate">This session name is already in use.</string>
+    <string name="shell_missing">The previous session is unavailable. Choose another session or open a plain shell.</string>
+    <string name="shell_create_failed">Could not confirm creation. Check the remote sessions before trying again.</string>
+    <string name="shell_attach_failed">Could not attach. Choose another session or open a plain shell.</string>
+    <string name="shell_tmux_name_hint">Up to 256 bytes. Avoid periods, colons and backslashes.</string>
+    <string name="shell_herdr_name_hint">Use up to 64 letters (A–Z, a–z), digits, periods, hyphens or underscores.</string>
+</resources>

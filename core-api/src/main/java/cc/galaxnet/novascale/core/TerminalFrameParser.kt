@@ -136,7 +136,7 @@ internal object TerminalFrameParser {
         }
         val completeRows = result.map { requireNotNull(it) }
         val frame = TerminalRenderSnapshot(columns, rows, completeRows, cursor, foreground, background,
-            modes, decoder.parseImages(input, imageOffset), cursorColorArgb = cursorColor)
+            modes, decoder.parseImages(input, imageOffset), cursorColorArgb = cursorColor, frameRevision = revision)
         // Commit only after the whole packet, including image assets, is valid.
         decoder.frameRows = completeRows.associateBy { requireNotNull(it.identity) }
         decoder.frameRevision = revision

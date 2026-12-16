@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -37,6 +37,8 @@ import cc.galaxnet.novascale.ui.NovaGroupedCard
 import kotlinx.coroutines.CancellationException
 import cc.galaxnet.novascale.HostActionGrid
 import cc.galaxnet.novascale.HostTile
+import cc.galaxnet.novascale.herdrCoreTile
+import cc.galaxnet.novascale.desktopTile
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.ui.NovaIcons
 import cc.galaxnet.novascale.ui.NovaSectionLabel
@@ -57,7 +59,12 @@ internal fun TraditionalHostRows(hosts: List<TraditionalHost>, onAdd: () -> Unit
 }
 
 @Composable
-internal fun TraditionalHostEditScreen(repository: TraditionalHostRepository, host: TraditionalHost?, onSaved: (TraditionalHost) -> Unit, onDismiss: (() -> Unit)? = null) {
+internal fun TraditionalHostEditSheet(
+    repository: TraditionalHostRepository,
+    host: TraditionalHost?,
+    onDismiss: () -> Unit,
+    onSaved: (TraditionalHost) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var name by remember(host) { mutableStateOf(host?.name.orEmpty()) }
     var config by remember(host) { mutableStateOf(RemoteConnectionConfig(username = "root", authenticationKind = AuthenticationKind.PASSWORD, transport = SshTransport.DIRECT)) }
@@ -78,50 +85,35 @@ internal fun TraditionalHostEditScreen(repository: TraditionalHostRepository, ho
         if (!loaded || saving) return
         if (name.isBlank() || config.validate() != null) { error = true; return }
         saving = true
+        val draft = config
+        val hostName = name
         scope.launch {
-            try { onSaved(repository.save(host, name, config)) }
+            try { onSaved(repository.save(host, hostName, draft)) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { error = true }
             finally { saving = false }
         }
     }
-    Column(Modifier.fillMaxSize().imePadding()) {
-        if (onDismiss != null) {
-            Text(stringResource(R.string.traditional_host_add),
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-                style = MaterialTheme.typography.titleLarge)
-            if (error) Text(stringResource(R.string.traditional_host_save_error), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+    SshFormSheet(
+        title = stringResource(if (host == null) R.string.traditional_host_add else R.string.traditional_host_edit),
+        saving = saving,
+        saveEnabled = loaded && name.isNotBlank() && config.validate() == null,
+        onDismiss = onDismiss,
+        onSave = ::save,
+        error = if (error) stringResource(R.string.traditional_host_save_error) else null,
+    ) {
+        OutlinedTextField(name, { name = it.take(128) }, Modifier.fillMaxWidth(), enabled = loaded && !saving,
+            singleLine = true, label = { Text(stringResource(R.string.traditional_host_name)) })
+        Text(stringResource(R.string.traditional_network_path), style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = config.transport == SshTransport.DIRECT, onClick = { config = config.copy(transport = SshTransport.DIRECT, tailnetProfileId = null) },
+                enabled = loaded && !saving, label = { Text(stringResource(R.string.traditional_direct)) })
+            FilterChip(selected = config.transport == SshTransport.TAILNET, onClick = { config = config.copy(transport = SshTransport.TAILNET, tailnetProfileId = null) },
+                enabled = loaded && !saving, label = { Text(stringResource(R.string.traditional_tailnet)) })
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(name, { name = it.take(128) }, Modifier.fillMaxWidth(), enabled = loaded && !saving,
-                singleLine = true, label = { Text(stringResource(R.string.traditional_host_name)) })
-            Text(stringResource(R.string.traditional_network_path), style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = config.transport == SshTransport.DIRECT, onClick = { config = config.copy(transport = SshTransport.DIRECT, tailnetProfileId = null) },
-                    enabled = loaded && !saving, label = { Text(stringResource(R.string.traditional_direct)) })
-                FilterChip(selected = config.transport == SshTransport.TAILNET, onClick = { config = config.copy(transport = SshTransport.TAILNET, tailnetProfileId = null) },
-                    enabled = loaded && !saving, label = { Text(stringResource(R.string.traditional_tailnet)) })
-            }
-            Text(stringResource(if (config.transport == SshTransport.DIRECT) R.string.traditional_direct_help else R.string.traditional_tailnet_help),
-                style = MaterialTheme.typography.bodySmall)
-            RemoteConnectionForm(config, { config = it }, emptyList(), loaded && !saving,
-                stringResource(R.string.action_save), onConnect = ::save, showSubmit = onDismiss == null)
-            if (error && onDismiss == null) Text(stringResource(R.string.traditional_host_save_error), color = MaterialTheme.colorScheme.error)
-        }
-        if (onDismiss != null) {
-            androidx.compose.material3.HorizontalDivider()
-            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                NovaSecondaryButton(onClick = onDismiss, modifier = Modifier.weight(1f), enabled = !saving) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-                cc.galaxnet.novascale.ui.NovaPrimaryButton(onClick = ::save, modifier = Modifier.weight(1f),
-                    enabled = loaded && !saving && name.isNotBlank() && config.validate() == null) {
-                    Text(stringResource(R.string.action_save))
-                }
-            }
-        }
+        Text(stringResource(if (config.transport == SshTransport.DIRECT) R.string.traditional_direct_help else R.string.traditional_tailnet_help),
+            style = MaterialTheme.typography.bodySmall)
+        RemoteConnectionForm(config, { config = it }, emptyList(), loaded && !saving)
     }
 }
 
@@ -134,6 +126,8 @@ internal fun TraditionalHostDetailScreen(
     onTerminal: (RemoteConnectionConfig) -> Unit,
     onFiles: (RemoteConnectionConfig) -> Unit,
     onHerdr: (RemoteConnectionConfig) -> Unit,
+    onHerdrCore: ((RemoteConnectionConfig) -> Unit)? = null,
+    onDesktop: ((RemoteConnectionConfig) -> Unit)? = null,
     onManageGroups: (() -> Unit)? = null,
     pinned: Boolean = false,
     pinEnabled: Boolean = false,
@@ -162,9 +156,11 @@ internal fun TraditionalHostDetailScreen(
         if (config == null && !missing) CircularProgressIndicator()
         config?.let { selected ->
             NovaSectionLabel(stringResource(R.string.section_actions))
-            HostActionGrid(listOf(
+            HostActionGrid(listOfNotNull(
                 HostTile(R.string.feature_terminal, "SSH", NovaIcons.Terminal, NovaTheme.colors.menuPrimary) { onTerminal(selected) },
                 HostTile(R.string.herdr_title, stringResource(R.string.herdr_action_description), Icons.Outlined.Widgets, NovaTheme.colors.menuGreen) { onHerdr(selected) },
+                onHerdrCore?.let { open -> herdrCoreTile { open(selected) } },
+                onDesktop?.let { open -> desktopTile { open(selected) } },
                 HostTile(R.string.feature_files, "SFTP", NovaIcons.Files, NovaTheme.colors.menuFile) { onFiles(selected) },
             ))
         }

@@ -59,7 +59,7 @@ fn accepts_input(ready: bool, supplied: Option<u64>, current: Option<u64>) -> bo
     ready && supplied.is_some_and(|epoch| epoch != 0) && supplied == current
 }
 
-fn decode_input(encoded: &str) -> Option<Vec<u8>> {
+pub(crate) fn decode_input(encoded: &str) -> Option<Vec<u8>> {
     if encoded.len() > MAX_ENCODED_INPUT {
         return None;
     }
@@ -71,7 +71,10 @@ fn decode_input(encoded: &str) -> Option<Vec<u8>> {
 
 // Inspect a bounded prefix before retaining startup output. A valid first read
 // may contain both the marker and a large protocol frame, which must survive.
-fn consume_preamble(pending: &mut Vec<u8>, data: &[u8]) -> Result<Option<Vec<u8>>, SessionError> {
+pub(crate) fn consume_preamble(
+    pending: &mut Vec<u8>,
+    data: &[u8],
+) -> Result<Option<Vec<u8>>, SessionError> {
     let limit = MAX_PREAMBLE + MARKER.len();
     let count = data.len().min(limit.saturating_sub(pending.len()));
     pending.extend_from_slice(&data[..count]);
@@ -90,10 +93,10 @@ fn consume_preamble(pending: &mut Vec<u8>, data: &[u8]) -> Result<Option<Vec<u8>
     Ok(None)
 }
 
-fn quote(s: &str) -> String {
+pub(crate) fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
-fn valid_name(s: &str) -> bool {
+pub(crate) fn valid_name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 64
         && s != "."
@@ -104,7 +107,7 @@ fn valid_name(s: &str) -> bool {
 fn valid_path(s: &str) -> bool {
     !s.is_empty() && s.len() < 4096 && !s.chars().any(char::is_control)
 }
-fn discovery(executable: &str) -> Option<String> {
+pub(crate) fn discovery(executable: &str) -> Option<String> {
     if executable.chars().any(char::is_control) || executable.len() >= 4096 {
         return None;
     }
@@ -123,16 +126,18 @@ fn discovery(executable: &str) -> Option<String> {
     ))
 }
 
-async fn exec_collect(
+pub(crate) async fn exec_collect(
     session: &client::Handle<HostKeyHandler>,
     cmd: String,
     cancel: &CancellationToken,
 ) -> Result<Vec<u8>, SessionError> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let mut ch = tokio::select! {
+        _ = cancel.cancelled() => return Err(SessionError::Channel),
+        result = tokio::time::timeout_at(deadline, session.channel_open_session()) =>
+            result.map_err(|_| SessionError::HerdrDiscovery)?.map_err(|_| SessionError::Channel)?,
+    };
     let task = async {
-        let mut ch = session
-            .channel_open_session()
-            .await
-            .map_err(|_| SessionError::Channel)?;
         ch.exec(true, cmd)
             .await
             .map_err(|_| SessionError::Channel)?;
@@ -147,6 +152,7 @@ async fn exec_collect(
                     output.extend_from_slice(&data);
                 }
                 Some(ChannelMsg::ExtendedData { .. }) => {} // untrusted diagnostics are never logged
+                Some(ChannelMsg::Failure) => return Err(SessionError::HerdrDiscovery),
                 Some(ChannelMsg::ExitStatus { exit_status }) => status = Some(exit_status),
                 Some(ChannelMsg::Eof) => {}
                 None | Some(ChannelMsg::Close) => break,
@@ -158,13 +164,19 @@ async fn exec_collect(
         }
         Ok(output)
     };
-    tokio::select! {
+    let result = tokio::select! {
         _ = cancel.cancelled() => Err(SessionError::Channel),
-        result = timeout(Duration::from_secs(15), task) => result.map_err(|_| SessionError::HerdrDiscovery)?,
+        result = tokio::time::timeout_at(deadline, task) => result.unwrap_or(Err(SessionError::HerdrDiscovery)),
+    };
+    // A rejected or hung probe must release the server's session slot before
+    // SSH tries a fallback shell on the same connection.
+    if result.is_err() {
+        let _ = timeout(Duration::from_secs(1), ch.close()).await;
     }
+    result
 }
 
-fn parse_discovery(bytes: &[u8]) -> Result<(String, serde_json::Value), SessionError> {
+pub(crate) fn parse_discovery(bytes: &[u8]) -> Result<(String, serde_json::Value), SessionError> {
     let out = std::str::from_utf8(bytes).map_err(|_| SessionError::HerdrDiscovery)?;
     // The delimiters contain control bytes forbidden in executable paths and
     // escaped by JSON, so marker-like printable path/JSON text cannot replace
@@ -271,6 +283,11 @@ fn publish(
             emit(events, error);
             return (Vec::new(), Some(false), true);
         }
+    }
+    for payload in &output.statuses {
+        let mut event = CoreEvent::named("herdr_tui_status");
+        event.payload = Some(payload);
+        emit(events, event);
     }
     if !output.ansi.is_empty() {
         let mut term = terminal.lock().expect("terminal state poisoned");
@@ -458,7 +475,7 @@ pub async fn run_herdr(
                     }
                     Some(Command::HerdrAction { request_id, boot_id, action }) => codec.action(request_id, &boot_id, action),
                     None | Some(Command::Close) => { if let Ok(out) = codec.detach() { let (bytes, _, _) = publish(out, &terminal, &events, &displayed_target_epoch, ready); let _ = timeout(Duration::from_millis(500), channel.data(&bytes[..])).await; } break; }
-                    Some(Command::Input { base64, herdr_target_epoch }) if accepts_input(ready, herdr_target_epoch, codec.target_epoch()) => { let Some(bytes) = decode_input(&base64) else { continue; }; flush_pending = true; input_flush.as_mut().reset(tokio::time::Instant::now() + Duration::from_millis(20)); codec.input(&bytes) }
+                    Some(Command::Input { base64, herdr_target_epoch, .. }) if accepts_input(ready, herdr_target_epoch, codec.target_epoch()) => { let Some(bytes) = decode_input(&base64) else { continue; }; flush_pending = true; input_flush.as_mut().reset(tokio::time::Instant::now() + Duration::from_millis(20)); codec.input(&bytes) }
                     Some(Command::Input { herdr_target_epoch, .. }) => {
                         // Report only numeric target state, never the discarded
                         // input. A stale command must not be retargeted.

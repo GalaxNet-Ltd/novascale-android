@@ -14,4 +14,5 @@
     <string name="herdr_debug_explanation">僅在已連線且前景使用時計時，短時存取會累計。關閉連線會釋出預留額度，但不會清除累計時間或已用次數。統計僅儲存在本機，每秒更新。</string>
     <string name="herdr_debug_loading">正在載入用量…</string>
     <string name="herdr_debug_storage_error">無法更新用量儲存。顯示的資料來自上次成功更新。</string>
+    <string name="desktop_debug_title">遠端桌面用量</string>
 </resources>

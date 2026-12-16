@@ -184,8 +184,22 @@ internal object ProEnforcementChecks {
             for (i in 0 until node.childCount) find(node.getChild(i))?.let { return it }
             return null
         }
+        // API 28 can leave rootInActiveWindow pointing to a dismissed dialog.
+        // Resolve the focused application window through UiAutomation as well.
+        val automation = test.uiAutomation
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            automation.serviceInfo = automation.serviceInfo.apply {
+                flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            }
+        }
         repeat(100) { attempt ->
-            var node = find(test.uiAutomation.rootInActiveWindow)
+            var node = find(automation.rootInActiveWindow)
+            if (node == null && android.os.Build.VERSION.SDK_INT < 29) {
+                node = automation.windows.firstNotNullOfOrNull { window ->
+                    val root = window.root
+                    if (window.isFocused && root?.packageName == test.targetContext.packageName) find(root) else null
+                }
+            }
             if (node != null) {
                 while (node != null && !node.isClickable) node = node.parent
                 if (node?.isEnabled == true && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {

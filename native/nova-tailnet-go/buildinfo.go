@@ -12,7 +12,7 @@ import (
 
 const (
 	apiVersion        = 1
-	tailscaleVersion  = "v1.102.4"
+	tailscaleVersion  = "v1.106.5"
 	gomobileVersion   = "v0.0.0-20260709172247-6129f5bee9d5"
 	nativeBuildTarget = "android/arm64,android/amd64"
 )

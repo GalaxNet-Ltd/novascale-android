@@ -1,0 +1,23 @@
+<resources>
+    <string name="terminal_integration">進階終端機整合</string>
+    <string name="terminal_integration_detail">使用遠端程式提供的標題和進度。</string>
+    <string name="terminal_remote_titles">顯示遠端標題</string>
+    <string name="terminal_remote_titles_detail">在 SSH 分頁和終端機通知中顯示標題。自訂分頁名稱優先。標題可能包含私人資訊。</string>
+    <string name="terminal_command_progress">顯示指令進度</string>
+    <string name="terminal_command_progress_detail">當指令回報進度時，在 SSH 終端機頂端顯示進度列。</string>
+    <string name="background_title">背景與通知</string>
+    <string name="background_service">背景服務</string>
+    <string name="background_waiting">連線至 SSH 或 Herdr 工作階段後啟動。</string>
+    <string name="background_starting">正在啟動…</string>
+    <string name="background_active">執行中 · SSH %1$d 個 · Herdr %2$d 個</string>
+    <string name="background_unavailable">服務未執行。Android 可能會中斷背景工作階段。</string>
+    <string name="background_battery">電池最佳化</string>
+    <string name="background_restricted">背景活動受限。Android 可能會停止背景工作階段。請在應用程式資訊中查看電池設定。</string>
+    <string name="background_optimized">已最佳化。手機閒置時，Android 可能會暫停網路存取。輕觸查看應用程式資訊。</string>
+    <string name="background_exempt">未啟用電池最佳化。輕觸查看應用程式資訊。</string>
+    <string name="background_notification_permission">通知權限</string>
+    <string name="background_allowed">已允許。可在 Android 設定中管理通知。</string>
+    <string name="background_channel_blocked">終端機通知已關閉。開啟通知管道設定。</string>
+    <string name="background_service_muted">顯示背景服務通知</string>
+    <string name="background_settings_unavailable">請從 Android 設定開啟應用程式資訊。</string>
+</resources>

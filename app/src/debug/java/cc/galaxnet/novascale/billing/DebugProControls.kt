@@ -52,5 +52,11 @@ internal fun DebugProControls(manager: PaywallManager, herdrUsage: (() -> HerdrU
             if (failed) Text(stringResource(R.string.pro_storage_error), color = MaterialTheme.colorScheme.error)
         }
     }
-    herdrUsage?.let { DebugHerdrUsageStats(it(), unlimited = state.hasPro) }
+    herdrUsage?.let {
+        DebugHerdrUsageStats(it(), unlimited = state.hasPro)
+        val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? cc.galaxnet.novascale.NovaScaleApplication
+        if (app?.billing?.manager === manager) {
+            DebugHerdrUsageStats(app.desktopUsage, unlimited = state.hasPro, title = R.string.desktop_debug_title)
+        }
+    }
 }

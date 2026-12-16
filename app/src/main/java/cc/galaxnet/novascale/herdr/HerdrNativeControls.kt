@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
@@ -23,12 +24,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.terminalfeature.TerminalChromeColors
+import cc.galaxnet.novascale.terminalfeature.TerminalFindItem
 import cc.galaxnet.novascale.ui.NovaIcons
+import cc.galaxnet.novascale.ui.NovaSheetActions
+import cc.galaxnet.novascale.ui.NovaSheetButton
+import cc.galaxnet.novascale.ui.NovaSheetButtonStyle
+import cc.galaxnet.novascale.ui.NovaSpacing
+import cc.galaxnet.novascale.ui.NovaTheme
 
 internal fun herdrAgentStatusLabel(status: String): Int = when (status) {
     "working" -> R.string.herdr_agent_working
@@ -36,6 +44,77 @@ internal fun herdrAgentStatusLabel(status: String): Int = when (status) {
     "done" -> R.string.herdr_agent_done
     "idle" -> R.string.herdr_agent_idle
     else -> R.string.herdr_agent_unknown
+}
+
+@Composable
+private fun HerdrUploadMenuItems(
+    enabled: Boolean, closeMenu: () -> Unit,
+    onUpload: () -> Unit, onUploadClipboardImage: () -> Unit,
+) {
+    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_core_upload)) }, enabled = enabled,
+        onClick = { closeMenu(); onUpload() })
+    // Opening the menu never reads the clipboard. Only this explicit action requests the image.
+    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_upload_clipboard)) }, enabled = enabled,
+        onClick = { closeMenu(); onUploadClipboardImage() })
+}
+
+@Composable
+private fun HerdrCancelUpload(onCancelUpload: () -> Unit) {
+    IconButton(onClick = onCancelUpload) {
+        Icon(Icons.Outlined.Close, stringResource(R.string.herdr_core_upload_cancel))
+    }
+}
+
+@Composable
+internal fun HerdrCoreBar(
+    hostName: String, terminal: String, recovering: Boolean, colors: TerminalChromeColors,
+    busy: Boolean, uploading: Boolean, canUpload: Boolean, onUpload: () -> Unit, onCancelUpload: () -> Unit,
+    onBrowse: (CoreSection) -> Unit, attention: Boolean,
+    onDetach: () -> Unit, onKeyboard: () -> Unit, onReconnect: () -> Unit, onClose: () -> Unit,
+    onUploadClipboardImage: () -> Unit = {},
+    onFind: (() -> Unit)? = null,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val available = !recovering && !busy && !uploading
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onDetach) { Icon(NovaIcons.Detach, stringResource(R.string.herdr_detach)) }
+        Column(Modifier.weight(1f).heightIn(min = 48.dp)
+            .clickable(enabled = available, role = Role.Button) { onBrowse(CoreSection.TERMINALS) },
+            verticalArrangement = Arrangement.Center) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(terminal, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Outlined.ExpandMore, stringResource(R.string.herdr_core_switch), Modifier.size(18.dp))
+            }
+            Text(when {
+                uploading -> stringResource(R.string.herdr_core_uploading)
+                recovering -> stringResource(R.string.herdr_restoring)
+                busy -> stringResource(R.string.shell_opening)
+                else -> stringResource(R.string.herdr_core_title) + " · " + hostName
+            },
+                style = MaterialTheme.typography.bodySmall, color = colors.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (uploading) HerdrCancelUpload(onCancelUpload)
+        else IconButton(onClick = { onBrowse(CoreSection.INBOX) }, enabled = available) {
+            Icon(if (attention) Icons.Outlined.ErrorOutline else Icons.Outlined.Inbox,
+                stringResource(R.string.herdr_core_inbox), tint = if (attention) MaterialTheme.colorScheme.error else colors.foreground)
+        }
+        IconButton(onClick = onKeyboard, enabled = !recovering && !busy) { Icon(Icons.Outlined.Keyboard, stringResource(R.string.herdr_keyboard)) }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.herdr_actions)) }
+            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                if (onFind != null) TerminalFindItem(screenOnly = false, enabled = available) { menu = false; onFind() }
+                for (section in listOf(CoreSection.TERMINALS, CoreSection.SPACES, CoreSection.MACHINES, CoreSection.PINNED)) {
+                    DropdownMenuItem(text = { Text(stringResource(section.title)) }, enabled = available,
+                        onClick = { menu = false; onBrowse(section) })
+                }
+                HerdrUploadMenuItems(available && canUpload, { menu = false }, onUpload, onUploadClipboardImage)
+                DropdownMenuItem(text = { Text(stringResource(R.string.herdr_reconnect)) }, enabled = available,
+                    onClick = { menu = false; onReconnect() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.herdr_close)) }, onClick = { menu = false; onClose() })
+            }
+        }
+    }
 }
 
 /** Native navigation uses endpoint IDs. No terminal shortcuts or shell commands. */
@@ -46,6 +125,9 @@ internal fun HerdrNativeControls(
     onAction: (HerdrAction, String) -> Unit,
     onDetach: () -> Unit, onKeyboard: () -> Unit, onClose: () -> Unit, onReconnect: () -> Unit,
     connectionStatus: String? = null,
+    uploading: Boolean = false, canUpload: Boolean = false,
+    onUpload: () -> Unit = {}, onCancelUpload: () -> Unit = {}, onUploadClipboardImage: () -> Unit = {},
+    onFind: (() -> Unit)? = null,
 ) {
     var agents by remember { mutableStateOf(false) }
     var workspaces by remember { mutableStateOf(false) }
@@ -56,36 +138,42 @@ internal fun HerdrNativeControls(
     val tabs = navigation.visibleTabs
     val focused = navigation.agents.firstOrNull { it.focused }
     val attention = navigation.agents.any { !it.focused && it.status == "blocked" }
-    val can: (String) -> Boolean = { !busy && navigation.supports(it) }
+    val available = !busy && !uploading
+    val can: (String) -> Boolean = { available && navigation.supports(it) }
     val action: (HerdrAction) -> Unit = { onAction(it, navigation.bootId) }
     val label = focused?.label ?: hostName
     val status = focused?.let { stringResource(herdrAgentStatusLabel(it.status)) }
-    val contextLabel = connectionStatus ?: listOfNotNull(status, navigation.workspace?.label ?: sessionName).joinToString(" · ")
-    val agentDescription = stringResource(R.string.herdr_agents) + ", " + label +
+    val contextLabel = if (uploading) stringResource(R.string.herdr_core_uploading)
+        else connectionStatus ?: listOfNotNull(status, navigation.workspace?.label ?: sessionName).joinToString(" · ")
+    val agentDescription = if (uploading) contextLabel else stringResource(R.string.herdr_agents) + ", " + label +
         (status?.let { ", $it" } ?: "") + if (attention) ", " + stringResource(R.string.herdr_agent_attention) else ""
 
     Column {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onDetach) { Icon(NovaIcons.Detach, stringResource(R.string.herdr_detach)) }
-            Column(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button) { agents = true }
+            Column(Modifier.weight(1f).heightIn(min = 48.dp).clickable(enabled = !uploading, role = Role.Button) { agents = true }
                 .semantics { contentDescription = agentDescription }.padding(vertical = 4.dp), verticalArrangement = Arrangement.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(if (attention) Icons.Outlined.ErrorOutline else Icons.Outlined.ExpandMore, null,
-                        Modifier.size(16.dp), tint = if (attention) MaterialTheme.colorScheme.error else colors.secondary)
+                    if (attention) Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.error)
+                    Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = colors.secondary)
                 }
                 Text(contextLabel, style = MaterialTheme.typography.bodySmall, color = colors.secondary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { workspaces = true }) { Icon(Icons.Outlined.GridView, stringResource(R.string.herdr_workspaces)) }
+            if (uploading) HerdrCancelUpload(onCancelUpload)
+            else IconButton(onClick = { workspaces = true }) { Icon(Icons.Outlined.GridView, stringResource(R.string.herdr_workspaces)) }
             IconButton(onClick = onKeyboard) { Icon(Icons.Outlined.Keyboard, stringResource(R.string.herdr_keyboard)) }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.herdr_actions)) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("$hostName · $sessionName", maxLines = 2, overflow = TextOverflow.Ellipsis) }, enabled = false, onClick = {})
-                    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_agents)) }, onClick = { menu = false; agents = true })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_workspaces)) }, onClick = { menu = false; workspaces = true })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_reconnect)) }, onClick = { menu = false; onReconnect() })
+                    if (onFind != null) TerminalFindItem(screenOnly = true, enabled = available) { menu = false; onFind() }
+                    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_agents)) }, enabled = !uploading, onClick = { menu = false; agents = true })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_workspaces)) }, enabled = !uploading, onClick = { menu = false; workspaces = true })
+                    HerdrUploadMenuItems(available && canUpload, { menu = false }, onUpload, onUploadClipboardImage)
+                    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_reconnect)) }, enabled = !uploading, onClick = { menu = false; onReconnect() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.herdr_close)) }, onClick = { menu = false; onClose() })
                 }
             }
@@ -131,22 +219,31 @@ internal fun HerdrNativeControls(
         }
         // Navigation must not resize the terminal as the progress indicator appears/disappears.
         Box(Modifier.fillMaxWidth().height(2.dp)) {
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = colors.foreground)
+            if (!available) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = colors.foreground)
         }
     }
     if (agents) HerdrPickerSheet(stringResource(R.string.herdr_agents), onDismiss = { agents = false }) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
-            if (navigation.agents.isEmpty()) item { Text(stringResource(R.string.herdr_agents_empty)) }
-            navigation.agents.groupBy { it.workspaceId }.forEach { (workspaceId, members) ->
+        val groups = remember(navigation.agents) { navigation.agents.groupBy { it.workspaceId } }
+        LazyColumn(Modifier.weight(1f, fill = false).padding(bottom = NovaSpacing.sm).herdrTuiList()) {
+            if (groups.isEmpty()) item {
+                Text(stringResource(R.string.herdr_agents_empty), Modifier.padding(NovaSpacing.md),
+                    style = MaterialTheme.typography.bodyMedium, color = NovaTheme.colors.textSecondary)
+            }
+            groups.forEach { (workspaceId, members) ->
                 item(key = "workspace:$workspaceId") {
                     Text(navigation.workspaces.firstOrNull { it.id == workspaceId }?.label ?: workspaceId,
-                        style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(vertical = 8.dp))
+                        modifier = Modifier.fillMaxWidth().semantics { heading() }
+                            .padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.sm),
+                        style = MaterialTheme.typography.labelLarge, color = NovaTheme.colors.textSecondary)
                 }
-                items(members, key = { it.id }) { agent ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).selectable(agent.focused,
+                itemsIndexed(members, key = { _, agent -> "agent:${agent.id}" }) { index, agent ->
+                    if (index > 0) HerdrTuiDivider()
+                    Row(Modifier.fillMaxWidth().selectable(agent.focused,
                         enabled = can("pane.focus"), role = Role.RadioButton,
-                        onClick = { action(HerdrAction("pane.focus", agent.id)); agents = false }).padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        onClick = { action(HerdrAction("pane.focus", agent.id)); agents = false })
+                        .heightIn(min = 52.dp).padding(horizontal = NovaSpacing.md, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(NovaSpacing.rowSpacing)) {
                         Icon(when (agent.status) {
                             "blocked" -> Icons.Outlined.ErrorOutline
                             "working" -> Icons.Outlined.PlayArrow
@@ -157,7 +254,8 @@ internal fun HerdrNativeControls(
                             Text(agent.label, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(stringResource(herdrAgentStatusLabel(agent.status)) + " · " +
                                 (navigation.tabs.firstOrNull { it.id == agent.tabId }?.label ?: agent.tabId),
-                                style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                style = MaterialTheme.typography.bodySmall, color = NovaTheme.colors.textSecondary,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         if (agent.focused) Icon(Icons.Outlined.Check, stringResource(R.string.herdr_selected))
                     }
@@ -167,20 +265,26 @@ internal fun HerdrNativeControls(
     }
 
     if (workspaces) HerdrPickerSheet(stringResource(R.string.herdr_workspaces), onDismiss = { workspaces = false }) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp)) {
-            items(navigation.workspaces, key = { it.id }) { workspace ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(workspace.focused, enabled = can("workspace.focus"), role = Role.RadioButton,
-                    onClick = { action(HerdrAction("workspace.focus", workspace.id)); workspaces = false }).padding(vertical = 8.dp),
+        LazyColumn(Modifier.weight(1f, fill = false).herdrTuiList()) {
+            itemsIndexed(navigation.workspaces, key = { _, workspace -> workspace.id }) { index, workspace ->
+                if (index > 0) HerdrTuiDivider(leadingIcon = false)
+                Row(Modifier.fillMaxWidth().selectable(workspace.focused, enabled = can("workspace.focus"), role = Role.RadioButton,
+                    onClick = { action(HerdrAction("workspace.focus", workspace.id)); workspaces = false })
+                    .heightIn(min = 52.dp).padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.sm),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(workspace.label, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(workspace.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (workspace.focused) Icon(Icons.Outlined.Check, stringResource(R.string.herdr_selected))
                 }
             }
         }
-        NovaPrimaryButton(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-            enabled = can("workspace.create") && navigation.workspace != null, onClick = {
-            navigation.workspace?.let { action(HerdrAction("workspace.create", it.id)) }; workspaces = false
-        }) { Text(stringResource(R.string.herdr_workspace_new)) }
+        NovaSheetActions {
+            NovaSheetButton(stringResource(R.string.herdr_workspace_new), NovaIcons.Add, onClick = {
+                navigation.workspace?.let { action(HerdrAction("workspace.create", it.id)) }
+                workspaces = false
+            }, modifier = Modifier.weight(1f), style = NovaSheetButtonStyle.Tonal,
+                enabled = can("workspace.create") && navigation.workspace != null)
+        }
     }
 
     rename?.let { tab -> AlertDialog(onDismissRequest = { rename = null }, title = { Text(stringResource(R.string.herdr_tab_rename)) },

@@ -1,10 +1,13 @@
 /* NovaScale for Android. Copyright (C) 2026 NovaScale contributors. SPDX-License-Identifier: Apache-2.0 */
 package cc.galaxnet.novascale.herdr
 
+import cc.galaxnet.novascale.terminalfeature.upload.TerminalUploadReceipt
 import cc.galaxnet.novascale.ui.NovaPrimaryButton
 import cc.galaxnet.novascale.ui.NovaDestructiveButton
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -48,11 +50,14 @@ import cc.galaxnet.novascale.remote.HostKeyConfirmationDialog
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.terminal.NovaTerminalView
 import cc.galaxnet.novascale.terminalfeature.TerminalAccessoryKeyboard
+import cc.galaxnet.novascale.terminalfeature.TerminalFind
+import cc.galaxnet.novascale.terminalfeature.TerminalFindBar
 import cc.galaxnet.novascale.terminalfeature.TerminalSettings
 import cc.galaxnet.novascale.terminalfeature.TerminalSystemBars
 import cc.galaxnet.novascale.terminalfeature.TerminalThemePalette
 import cc.galaxnet.novascale.terminalfeature.chromeColors
 import cc.galaxnet.novascale.ui.NovaTheme
+import cc.galaxnet.novascale.ui.UiText
 import cc.galaxnet.novascale.ui.asString
 import cc.galaxnet.novascale.ui.resolve
 
@@ -68,16 +73,21 @@ internal fun HerdrScreen(
     onClose: () -> Unit,
     hostName: String = config.host,
 ) {
-    val state by controller.state.collectAsStateWithLifecycle()
+    val state by androidx.compose.runtime.key(controller) { controller.state.collectAsStateWithLifecycle() }
+    if (state.stoppedByService) {
+        LaunchedEffect(controller) { onDetach() }
+        return
+    }
     val context = LocalContext.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(controller, lifecycleOwner) {
+        val owner = Any()
         val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
-            controller.setPresented(lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+            controller.setPresented(owner, lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        controller.setPresented(lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer); controller.setPresented(false) }
+        controller.setPresented(owner, lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer); controller.setPresented(owner, false) }
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
@@ -94,6 +104,36 @@ internal fun HerdrScreen(
     var shift by remember { mutableStateOf(false) }
     var restoreTerminalFocus by remember { mutableStateOf(false) }
     var selectedSession by rememberSaveable(controller) { mutableStateOf("default") }
+    var coreSection by remember(controller, state.coreTarget) { mutableStateOf<CoreSection?>(null) }
+    val upload by androidx.compose.runtime.key(controller) { controller.uploads.state.collectAsStateWithLifecycle() }
+    val find = remember(controller, state.coreTarget, state.sessionName, state.connected, state.recovering) { TerminalFind() }
+    val openFind: (() -> Unit)? = if (state.connected && !state.recovering && state.snapshotTarget != null && !upload.busy) {
+        {
+            control = false
+            alt = false
+            shift = false
+            restoreTerminalFocus = false
+            find.open(terminal, imeVisible)
+        }
+    } else null
+    var documentTicket by rememberSaveable(controller) { mutableStateOf<String?>(null) }
+    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        controller.uploads.picked(documentTicket, uri)
+        documentTicket = null
+    }
+    val pickUploadFile: () -> Unit = {
+        controller.uploadTarget()?.let { target ->
+            documentTicket = controller.uploads.beginPicker(target)
+            try { documentPicker.launch(arrayOf("*/*")) }
+            catch (_: android.content.ActivityNotFoundException) {
+                controller.uploads.picked(documentTicket, null)
+                documentTicket = null
+                android.widget.Toast.makeText(context, R.string.herdr_core_upload_failed,
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    val uploadClipboardImage: () -> Unit = { controller.uploadClipboardImage(context) }
     val detach = {
         terminal?.releaseTerminalInput()
         keyboard?.hide()
@@ -110,7 +150,7 @@ internal fun HerdrScreen(
     LaunchedEffect(controller, settings.herdrImproveTextContrast) { controller.setImproveTextContrast(settings.herdrImproveTextContrast) }
     LaunchedEffect(terminal, windowFocused, state.connected, state.recovering, state.snapshotTarget != null) {
         val view = terminal ?: return@LaunchedEffect
-        if (windowFocused && state.connected && !state.recovering && state.snapshotTarget != null && initialInputView !== view) {
+        if (!find.active && windowFocused && state.connected && !state.recovering && state.snapshotTarget != null && initialInputView !== view) {
             // Like iOS's first-responder request, activate once per presentation.
             // Later IME dismissals and foreground returns must not reopen it.
             initialInputView = view
@@ -163,13 +203,22 @@ internal fun HerdrScreen(
             dismissButton = { TextButton(onClick = { controller.dismissActionError(); controller.reconnect(config) }) { Text(stringResource(R.string.herdr_reconnect)) } })
     }
 
+    TerminalUploadReceipt(
+        upload = upload,
+        canPaste = terminal != null && controller.canPasteUpload(upload, displayedTarget),
+        onPaste = { text ->
+            val displayed = displayedTarget
+            controller.canPasteUpload(upload, displayed) &&
+                terminal?.pasteText(text) { bytes -> controller.send(bytes, displayed) } == true
+        },
+        onDismiss = controller.uploads::dismiss,
+    )
     if ((!state.connected && !state.recovering) || state.snapshot == null) {
         Surface(Modifier.fillMaxSize(), color = NovaTheme.colors.backgroundPrimary) {
             Column(Modifier.fillMaxSize().imePadding()) {
-                NovaScaleTopBar(stringResource(R.string.herdr_title), showBack = true, onBack = leave)
-                if (state.sessionName == null) {
-                    Text(hostName, Modifier.padding(24.dp), style = MaterialTheme.typography.titleMedium)
-                } else {
+                NovaScaleTopBar(stringResource(if (controller.core) R.string.herdr_core_title else R.string.herdr_title),
+                    showBack = true, onBack = leave)
+                if (state.sessionName != null) {
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(hostName, style = MaterialTheme.typography.titleMedium)
@@ -184,23 +233,34 @@ internal fun HerdrScreen(
                 }
             }
         }
-        if (state.sessionName == null) HerdrSessionPicker(hostName, state.sessions, controller.executable,
-            selected = selectedSession, onSelect = { selectedSession = it }, onConnect = controller::selectSession,
-            onRefresh = { controller.discover(config) }, onExecutable = { controller.discover(config, it) },
-            onDismiss = onClose, ready = state.choosingSession, busy = state.busy,
-            status = state.status.asString().takeIf { !state.choosingSession },
-            allowanceContent = {
+        if (state.sessionName == null) {
+            val allowanceContent: @Composable () -> Unit = {
                 controller.usageState?.let { usage ->
                     val allowance by usage.collectAsStateWithLifecycle()
                     val pro by (context.applicationContext as cc.galaxnet.novascale.NovaScaleApplication).billing.manager.state.collectAsStateWithLifecycle()
-                    if (!pro.hasPro && allowance.loaded) {
-                        Text(stringResource(R.string.pro_herdr_remaining, allowance.remaining, allowance.reserved),
-                            style = MaterialTheme.typography.bodySmall)
-                        if (allowance.remaining == 0) Text(stringResource(R.string.pro_herdr_reset,
-                            java.time.LocalDate.ofEpochDay(allowance.day + 1).toString()), style = MaterialTheme.typography.bodySmall)
+                    if (!pro.hasPro && allowance.loaded && !allowance.storageError) {
+                        HerdrVisitSummary(allowance.remaining, allowance.reserved, allowance.day)
                     }
                 }
-            })
+            }
+            val pickerError = when ((state.status as? UiText.Resource)?.id) {
+                R.string.herdr_core_target_missing, R.string.pro_storage_error, R.string.pro_herdr_limit -> true
+                else -> false
+            }
+            val status = state.status.asString().takeIf { !state.choosingSession || pickerError }
+            if (controller.core) {
+                HerdrCorePicker(controller, hostName, state.coreInventory.takeIf { state.choosingSession },
+                    onRefresh = { controller.discover(config) },
+                    onExecutable = { controller.discover(config, it) }, onDismiss = onClose,
+                    busy = state.busy, status = status, allowanceContent = allowanceContent)
+            } else {
+                HerdrSessionPicker(hostName, state.sessions, controller.executable,
+                    selected = selectedSession, onSelect = { selectedSession = it }, onConnect = controller::selectSession,
+                    onRefresh = { controller.discover(config) }, onExecutable = { controller.discover(config, it) },
+                    onDismiss = onClose, ready = state.choosingSession, busy = state.busy,
+                    status = status, allowanceContent = allowanceContent)
+            }
+        }
         // Keep explicit SSH trust above the connection sheet, including discovery failures.
         state.hostKeyPrompt?.let { prompt ->
             HostKeyConfirmationDialog(prompt, config.endpoint, controller::acceptHostKey, controller::rejectHostKey)
@@ -208,13 +268,39 @@ internal fun HerdrScreen(
         return
     }
     TerminalSystemBars(chrome)
-    CompositionLocalProvider(LocalContentColor provides chrome.foreground) {
+    CompositionLocalProvider(
+        LocalContentColor provides chrome.foreground,
+        LocalHerdrTerminalBackground provides chrome.background,
+    ) {
+        coreSection?.let { section ->
+            if (state.connected && state.coreTarget != null) {
+                HerdrCorePicker(controller, hostName, state.coreInventory, current = state.coreTarget, initial = section,
+                    onDismiss = { coreSection = null }, busy = state.busy || state.recovering || upload.busy)
+            }
+        }
         Surface(Modifier.fillMaxSize(), color = chrome.background, contentColor = chrome.foreground) {
             Column(Modifier.fillMaxSize().imePadding()) {
-                HerdrNativeControls(
+                val canUpload = documentTicket == null && controller.uploadTarget() != null
+                if (find.active) {
+                    TerminalFindBar(find, chrome, state.snapshotTarget?.sessionId, state.snapshotTarget?.epoch,
+                        state.snapshot?.frameRevision ?: 0L, screenOnly = !controller.core, onClose = { find.close(terminal) })
+                } else if (controller.core) {
+                    HerdrCoreBar(hostName, state.sessionName.orEmpty(), state.recovering, chrome, onDetach = detach,
+                        busy = state.busy, uploading = upload.busy, canUpload = canUpload,
+                        onBrowse = { coreSection = it }, attention = state.coreInventory?.inbox?.any { it.status?.priority == 0 } == true,
+                        onUpload = pickUploadFile, onUploadClipboardImage = uploadClipboardImage,
+                        onCancelUpload = controller.uploads::cancel,
+                        onFind = openFind,
+                        onKeyboard = { terminal?.requestTerminalInput(showSoftwareKeyboard = true) },
+                        onReconnect = { controller.reconnect(config) },
+                        onClose = { closeRequested = true })
+                } else HerdrNativeControls(
                     state.navigation, state.recovering || state.actionPending != null, hostName,
                     state.sessionName ?: stringResource(R.string.herdr_default_session), chrome,
                     connectionStatus = if (state.recovering) stringResource(R.string.herdr_restoring) else null,
+                    uploading = upload.busy, canUpload = canUpload,
+                    onUpload = pickUploadFile, onUploadClipboardImage = uploadClipboardImage,
+                    onCancelUpload = controller.uploads::cancel,
                     onAction = { action, boot ->
                         control = false; alt = false; shift = false
                         terminal?.setOneShotModifiers(false, false, false)
@@ -222,41 +308,53 @@ internal fun HerdrScreen(
                         controller.performAction(action, boot)
                     },
                     onDetach = detach,
+                    onFind = openFind,
                     onKeyboard = { terminal?.requestTerminalInput(showSoftwareKeyboard = true) },
                     onClose = { closeRequested = true }, onReconnect = { controller.reconnect(config) },
                 )
-                AndroidView(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    factory = { NovaTerminalView(it).also { view -> terminal = view } },
-                    update = { view ->
-                        terminal = view
-                        view.setOnFocusChangeListener { _, focused -> terminalFocused = focused }
-                        terminalFocused = view.isFocused
-                        view.applyAppearance(
-                            token = "${theme.id}:${settings.fontId}:${settings.fontSizeSp}:${settings.cursorShapeId}",
-                            typeface = settings.font.typeface(view.context), textSizeSp = settings.fontSizeSp,
-                            cursorArgb = theme.cursor, cursorShape = settings.cursorShape.shapeOverride,
-                            selectionArgb = theme.selection, selectedTextArgb = theme.selectedText,
-                        )
-                        state.snapshot?.let(view::submitSnapshot)
-                        val target = state.snapshotTarget.takeUnless { state.recovering }
-                        displayedTarget = target
-                        view.setOneShotModifiers(control, alt, shift)
-                        view.setTerminalCallbacks(onInput = { bytes -> controller.send(bytes, target) },
-                            onRemoteScroll = { bytes -> controller.send(bytes, target) },
-                            onResize = null, onResizePixels = controller::resize, resizeToken = controller,
-                            inputToken = target,
-                            onModifiersConsumed = { control = false; alt = false; shift = false })
-                    },
-                    onRelease = { view ->
-                        view.releaseTerminalInput()
-                        view.setOnFocusChangeListener(null)
-                        view.setTerminalCallbacks(null, null)
-                        if (initialInputView === view) initialInputView = null
-                        if (terminal === view) { terminal = null; displayedTarget = null; terminalFocused = false }
-                    },
-                )
-                if (accessoryVisible) TerminalAccessoryKeyboard(
+                androidx.compose.runtime.key(state.coreTarget) {
+                    AndroidView(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        factory = { NovaTerminalView(it).also { view -> terminal = view } },
+                        update = { view ->
+                            terminal = view
+                            view.setOnFocusChangeListener { _, focused -> terminalFocused = focused }
+                            terminalFocused = view.isFocused
+                            view.applyAppearance(
+                                token = "${theme.id}:${settings.fontId}:${settings.fontSizeSp}:${settings.cursorShapeId}",
+                                typeface = settings.font.typeface(view.context), textSizeSp = settings.fontSizeSp,
+                                cursorArgb = theme.cursor, cursorShape = settings.cursorShape.shapeOverride,
+                                selectionArgb = theme.selection, selectedTextArgb = theme.selectedText,
+                            )
+                            state.snapshot?.let(view::submitSnapshot)
+                            view.setFindMode(find.active, find.result, openFind)
+                            val target = state.snapshotTarget.takeUnless { state.recovering }
+                            displayedTarget = target
+                            view.setOneShotModifiers(control, alt, shift)
+                            view.setTerminalCallbacks(onInput = { bytes -> controller.send(bytes, target) },
+                                onClipboardPaste = { clip ->
+                                    herdrClipboardPaste(clip) { uri ->
+                                        val destination = controller.uploadTarget()?.takeIf { it.frame == target }
+                                        controller.uploads.clipboardImage(destination, uri)
+                                    }
+                                },
+                                onScroll = if (controller.core) { rows -> controller.scrollCore(rows, target) } else null,
+                                onRemoteScroll = if (controller.core) null else { bytes -> controller.send(bytes, target) },
+                                onResize = null, onResizePixels = controller::resize, resizeToken = controller,
+                                inputToken = target,
+                                onModifiersConsumed = { control = false; alt = false; shift = false })
+                        },
+                        onRelease = { view ->
+                            view.setFindMode(false, null, null)
+                            view.releaseTerminalInput()
+                            view.setOnFocusChangeListener(null)
+                            view.setTerminalCallbacks(null, null)
+                            if (initialInputView === view) initialInputView = null
+                            if (terminal === view) { terminal = null; displayedTarget = null; terminalFocused = false }
+                        },
+                    )
+                }
+                if (!find.active && accessoryVisible) TerminalAccessoryKeyboard(
                     colors = chrome, controlActive = control, altActive = alt, shiftActive = shift,
                     bracketedPasteEnabled = state.snapshot?.bracketedPasteEnabled == true,
                     keyboardFlags = state.snapshot?.keyboardEnhancementFlags ?: 0,

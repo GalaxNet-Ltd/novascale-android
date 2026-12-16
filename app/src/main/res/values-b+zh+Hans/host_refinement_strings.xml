@@ -13,7 +13,7 @@
     <string name="hosts_group_unavailable">当前不可用的主机会保留在此分组中。</string>
     <string name="hosts_group_name_error">请使用不重复且不含控制字符的分组名称。</string>
     <string name="hosts_group_assign_new">在此创建分组以整理此主机。</string>
-    <string name="herdr_action_description">持久会话</string>
+    <string name="herdr_action_description">旧版 Herdr TUI 会话</string>
     <string name="herdr_session_help">选择 %1$s 上的会话。分离连接后，远程任务会继续运行。</string>
     <string name="herdr_session_running">运行中</string>
     <string name="herdr_session_stopped">连接时启动</string>

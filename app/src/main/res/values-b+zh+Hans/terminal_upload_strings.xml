@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 NovaScale contributors. SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="herdr_upload_clipboard">上传剪贴板图片</string>
+    <string name="herdr_upload_paste_path">粘贴路径</string>
+    <string name="herdr_upload_paste_unavailable">原终端暂时不可用，仍可复制路径。</string>
+    <string name="herdr_upload_copy_failed">无法复制路径，请重试。</string>
+    <string name="herdr_upload_clipboard_invalid">剪贴板中没有可读取的图片。请点按“上传文件”选择图片。</string>
+    <string name="herdr_upload_image_invalid">图片无效、格式不受支持或尺寸过大。请换一张较小的图片重试。</string>
+    <string name="herdr_upload_tui_failed">无法上传文件。请确认服务器上的 SFTP 服务可用后重试。</string>
+    <string name="herdr_upload_tui_size">请选择不超过 64 MiB 的文件。</string>
+    <string name="terminal_clipboard_unsupported">请复制一个可读取的文件或图片，然后重试。</string>
+    <string name="terminal_clipboard_uploading">上传中… 按返回键取消</string>
+</resources>

@@ -31,6 +31,11 @@ typedef struct {
     Budget vt_memory, auxiliary;
     GhosttyAllocator allocator;
     GhosttyTerminal terminal;
+    GhosttySearch search;
+    GhosttyAllocator search_allocator;
+    size_t search_bytes;
+    uint32_t viewport_match;
+    bool has_history, search_fresh, search_failed;
     GhosttyRenderState render;
     GhosttyRenderStateRowIterator row_iterator;
     GhosttyRenderStateRowCells cells;
@@ -40,6 +45,7 @@ typedef struct {
     uint64_t event_revision, frame_revision, previous_frame, image_revision;
     uint64_t hold_started;
     bool held, needs_capture, capture_failed;
+    bool unfocused, focus_loss_sent;
     Row *frame;
     GhosttyRenderStateColors colors;
     GhosttyRenderStateCursor cursor;
@@ -47,6 +53,10 @@ typedef struct {
     AssetKey assets[IMAGE_COUNT];
     size_t asset_count, placement_count;
     Buffer asset_bytes, placements, packet, pty, clipboard;
+    NovaProgramStatus *reports;
+    size_t report_count;
+    NovaTerminalMetadata metadata;
+    bool metadata_dirty;
 } Terminal;
 
 static bool capture(Terminal *t);
@@ -102,6 +112,9 @@ static uint64_t now_ms(void) {
     if (clock_gettime(CLOCK_MONOTONIC, &time) != 0) return 0;
     return (uint64_t)time.tv_sec * 1000 + (uint64_t)time.tv_nsec / 1000000;
 }
+
+#include "nova_vt_search.inc"
+
 static uint32_t argb(GhosttyColorRgb c) { return 0xff000000u | (uint32_t)c.r << 16 | (uint32_t)c.g << 8 | c.b; }
 static GhosttyColorRgb rgb(uint32_t v) { return (GhosttyColorRgb){(uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v}; }
 static bool same_id(GhosttyRenderStateRowId a, GhosttyRenderStateRowId b) { return a.bits[0] == b.bits[0] && a.bits[1] == b.bits[1]; }
@@ -132,6 +145,35 @@ static void on_pty(GhosttyTerminal terminal, void *context, const uint8_t *data,
     Terminal *t = context;
     if (length <= 1024u * 1024u - t->pty.len) (void)append(t, &t->pty, data, length);
 }
+// A PTY starts focused. A client can request mode 1004 after the app has
+// already gone into the background, including during an SSH handshake.
+static void sync_shell_focus(Terminal *t) {
+    if (!mode(t, GHOSTTY_MODE_FOCUS_EVENT)) {
+        t->focus_loss_sent = false;
+        return;
+    }
+    if (t->focus_loss_sent == t->unfocused) return;
+    GhosttyFocusEvent event = t->unfocused ? GHOSTTY_FOCUS_LOST : GHOSTTY_FOCUS_GAINED;
+    uint8_t data[8];
+    size_t size = 0;
+    if (ghostty_focus_encode(event, data, sizeof(data), &size) == GHOSTTY_SUCCESS &&
+        size <= 1024u * 1024u - t->pty.len && append(t, &t->pty, data, size)) {
+        t->focus_loss_sent = t->unfocused;
+    }
+}
+void nova_ghostty_shell_focus(uintptr_t handle, uint8_t focused) {
+    Terminal *t = (Terminal *)handle;
+    t->unfocused = !focused;
+    sync_shell_focus(t);
+}
+void nova_ghostty_reset_shell_focus(uintptr_t handle) {
+    // Detaching a multiplexer preserves scrollback, but its focus request
+    // does not authorize sending control bytes into the replacement shell.
+    Terminal *t = (Terminal *)handle;
+    GhosttyTerminalModeConfig config = {GHOSTTY_MODE_FOCUS_EVENT, false};
+    ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_MODE, &config);
+    t->unfocused = t->focus_loss_sent = false;
+}
 static bool on_size(GhosttyTerminal terminal, void *context, GhosttySizeReportSize *out) {
     (void)terminal;
     Terminal *t = context;
@@ -159,6 +201,99 @@ static void on_clipboard(GhosttyTerminal terminal, void *context, const GhosttyC
     }
     request->reply(request, &reply);
 }
+// The callback only lends us the bytes until the VT changes again.
+// Match the pinned VT's byte cap. Rust handles partial UTF-8 at that cap.
+static void copy_title(NovaTitle *out, GhosttyString title) {
+    const size_t capacity = sizeof(out->bytes);
+    out->length = (uint16_t)(title.len < capacity ? title.len : capacity);
+    if (out->length) memcpy(out->bytes, title.ptr, out->length);
+}
+static void on_title(GhosttyTerminal terminal, void *context) {
+    Terminal *t = context;
+    GhosttyString title = {0};
+    if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_TITLE, &title) != GHOSTTY_SUCCESS) return;
+    copy_title(&t->metadata.title, title);
+    t->metadata_dirty = true;
+}
+static void on_progress(GhosttyTerminal terminal, void *context, const GhosttyTerminalProgressReport *report) {
+    (void)terminal;
+    Terminal *t = context;
+    t->metadata.progress = (uint8_t)report->state;
+    t->metadata.percent = report->progress;
+    t->metadata_dirty = true;
+}
+static void on_reset(GhosttyTerminal terminal, void *context) {
+    (void)terminal;
+    Terminal *t = context;
+    // RIS sends a program clear but does not signal a title change.
+    t->metadata = (NovaTerminalMetadata){.percent = -1};
+    t->metadata_dirty = true;
+}
+static void on_program(GhosttyTerminal terminal, void *context, const GhosttyTerminalProgramStatus *report) {
+    (void)terminal;
+    Terminal *t = context;
+    if (report->id.len > 128) return;
+    if (t->report_count >= 64) {
+        // A full clear (including RIS) must still retire live working states.
+        if (report->state != GHOSTTY_PROGRAM_STATUS_STATE_CLEAR || report->id.len) return;
+        t->report_count--;
+    }
+    NovaProgramStatus *s = &t->reports[t->report_count++];
+    s->state = (uint8_t)report->state;
+    s->kind = (uint8_t)report->kind;
+    s->length = (uint8_t)report->id.len;
+    s->percent = report->progress;
+    if (s->length) memcpy(s->id, report->id.ptr, s->length);
+    // A prompt may replace the terminal title later in this very same write.
+    s->title.length = 0;
+    if (s->state >= 2 && s->state <= 4) {
+        if (report->title.len) copy_title(&s->title, report->title);
+        else s->title = t->metadata.title;
+    }
+}
+static void on_prompt(GhosttyTerminal terminal, void *context, const GhosttyTerminalSemanticPrompt *event) {
+    (void)terminal;
+    Terminal *t = context;
+    if (event->kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_START && t->report_count < 64)
+        t->reports[t->report_count++] = (NovaProgramStatus){ .state = 6 };
+}
+void nova_ghostty_watch_programs(uintptr_t handle) {
+    Terminal *t = (Terminal *)handle;
+    if (t->search) clear_search(t);
+    // Re-entered when a client detaches and a fresh plain PTY takes over.
+    // Cancel partial sequences and drop the departed client's modifyOtherKeys
+    // request locally. The replacement shell keeps the terminal's scrollback.
+    if (t->reports) {
+        static const uint8_t reset[] = "\x18\x1b[>4m";
+        ghostty_terminal_vt_write(t->terminal, reset, sizeof(reset) - 1);
+        t->needs_capture = true;
+    }
+    ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_TITLE, NULL);
+    t->metadata = (NovaTerminalMetadata){.percent = -1};
+    t->metadata_dirty = false;
+    t->report_count = 0;
+    ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, (const void *)on_title);
+    ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, (const void *)on_progress);
+    ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_RESET, (const void *)on_reset);
+    if (!t->reports) t->reports = calloc(64, sizeof(*t->reports));
+    if (!t->reports) return;
+    ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS, (const void *)on_program);
+    ghostty_terminal_set(t->terminal, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, (const void *)on_prompt);
+}
+uint8_t nova_ghostty_take_metadata(uintptr_t handle, NovaTerminalMetadata *out) {
+    Terminal *t = (Terminal *)handle;
+    if (!t->metadata_dirty) return 0;
+    *out = t->metadata;
+    t->metadata_dirty = false;
+    return 1;
+}
+size_t nova_ghostty_take_programs(uintptr_t handle, NovaProgramStatus *out, size_t capacity) {
+    Terminal *t = (Terminal *)handle;
+    size_t n = t->report_count < capacity ? t->report_count : capacity;
+    if (n) memcpy(out, t->reports, n * sizeof(*out));
+    t->report_count = 0;
+    return n;
+}
 static pthread_once_t system_once = PTHREAD_ONCE_INIT;
 static void initialize_system(void) {
     ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, (const void *)nova_vt_decode_png);
@@ -168,8 +303,10 @@ static void initialize_system(void) {
 void nova_ghostty_destroy(uintptr_t handle) {
     Terminal *t = (Terminal *)handle;
     if (!t) return;
+    clear_search(t);
     for (size_t i = 0; i < t->frame_rows; i++) discard(t, &t->frame[i].cells);
     free(t->frame);
+    free(t->reports);
     discard(t, &t->asset_bytes); discard(t, &t->placements); discard(t, &t->packet);
     discard(t, &t->pty); discard(t, &t->clipboard);
     ghostty_render_state_image_iterator_free(t->image_iterator);
@@ -185,6 +322,7 @@ uintptr_t nova_ghostty_create(uint32_t columns, uint32_t rows, uint32_t history)
     Terminal *t = calloc(1, sizeof(*t));
     if (!t) return 0;
     t->allocator = (GhosttyAllocator){&t->vt_memory, &allocator_vtable};
+    t->has_history = history != 0;
     t->columns = (uint16_t)columns; t->rows = (uint16_t)rows;
     t->cell_width = 8; t->cell_height = 16; t->needs_capture = true;
     if (ghostty_terminal_new(&t->allocator, &t->terminal, t->columns, t->rows) != GHOSTTY_SUCCESS ||
@@ -229,6 +367,7 @@ uint64_t nova_ghostty_write(uintptr_t handle, const uint8_t *bytes, size_t lengt
     if (!t || !bytes || !length) return t ? t->event_revision : 0;
     (void)nova_ghostty_tick(handle);
     ghostty_terminal_vt_write(t->terminal, bytes, length);
+    if (t->unfocused) sync_shell_focus(t);
     t->needs_capture = true;
     return ++t->event_revision;
 }
@@ -403,6 +542,10 @@ static bool capture(Terminal *t) {
     uint8_t keyboard = 0;
     ghostty_terminal_get(t->terminal, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &keyboard);
     t->modes |= (uint32_t)(keyboard & 31) << 9;
+    // Bit 14 is reserved for graphics in legacy snapshots.
+    bool modify_other_keys = false;
+    if (ghostty_terminal_get(t->terminal, GHOSTTY_TERMINAL_DATA_MODIFY_OTHER_KEYS_STATE_2,
+            &modify_other_keys) == GHOSTTY_SUCCESS && modify_other_keys) t->modes |= 1u << 15;
     t->previous_frame = t->frame_revision; t->frame_revision = revision;
     t->needs_capture = false; t->capture_failed = false;
     ghostty_render_state_clean(t->render);

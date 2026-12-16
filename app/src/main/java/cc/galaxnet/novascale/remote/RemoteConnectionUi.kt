@@ -15,10 +15,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -32,12 +45,85 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import cc.galaxnet.novascale.ui.NovaIcons
+import cc.galaxnet.novascale.ui.NovaModalSheet
+import cc.galaxnet.novascale.ui.NovaSpacing
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.core.TailnetPeer
+import cc.galaxnet.novascale.nativecore.ShellOptions
+
+@Composable
+internal fun SshFormSheet(
+    title: String,
+    saving: Boolean,
+    saveEnabled: Boolean,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    error: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // Flinging a long form to its edge should never drag the sheet away.
+    NovaModalSheet(onDismiss, gesturesEnabled = false, dismissEnabled = !saving) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = NovaSpacing.md, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            IconButton(onClick = onDismiss, enabled = !saving) {
+                Icon(NovaIcons.Close, stringResource(R.string.action_close))
+            }
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            NovaPrimaryButton(onClick = onSave, enabled = saveEnabled && !saving) {
+                Text(stringResource(R.string.action_save))
+            }
+        }
+        if (error != null) {
+            Text(error, Modifier.padding(horizontal = NovaSpacing.md).padding(bottom = NovaSpacing.sm),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        }
+        HorizontalDivider()
+        Column(Modifier.weight(1f).fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+            .padding(NovaSpacing.md), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
+
+@Composable
+private fun SshSecretField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+    passphrase: Boolean = false,
+) {
+    var visible by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { visible = false }
+    val action = if (passphrase) {
+        if (visible) R.string.ssh_hide_passphrase else R.string.ssh_show_passphrase
+    } else {
+        if (visible) R.string.ssh_hide_password else R.string.ssh_show_password
+    }
+    OutlinedTextField(
+        value, onValueChange, Modifier.fillMaxWidth(), enabled = enabled, singleLine = true,
+        label = { Text(stringResource(if (passphrase) R.string.label_key_passphrase else R.string.label_password)) },
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }, enabled = enabled) {
+                Icon(if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, stringResource(action))
+            }
+        },
+    )
+}
 
 @Composable
 internal fun RemoteConnectionForm(
@@ -45,10 +131,7 @@ internal fun RemoteConnectionForm(
     onConfigChange: (RemoteConnectionConfig) -> Unit,
     peers: List<TailnetPeer>,
     enabled: Boolean,
-    connectLabel: String,
-    onConnect: () -> Unit,
     showHostField: Boolean = true,
-    showSubmit: Boolean = true,
 ) {
     var peerMenu by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -79,47 +162,37 @@ internal fun RemoteConnectionForm(
                 }
             }
         }
-        if (showHostField) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        @Composable
+        fun Username(modifier: Modifier) {
+            OutlinedTextField(
+                value = config.username,
+                onValueChange = { onConfigChange(config.copy(username = it)) },
+                modifier = modifier, enabled = enabled, singleLine = true,
+                label = { Text(stringResource(R.string.label_ssh_username)) },
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (showHostField) {
                 OutlinedTextField(
                     value = config.host,
                     onValueChange = { onConfigChange(config.copy(host = it)) },
-                    modifier = Modifier.weight(1f),
-                    enabled = enabled,
-                    singleLine = true,
+                    modifier = Modifier.weight(1f), enabled = enabled, singleLine = true,
                     label = { Text(stringResource(R.string.label_host)) },
                 )
-                OutlinedTextField(
-                    value = config.port,
-                    onValueChange = { onConfigChange(config.copy(port = it.filter(Char::isDigit).take(5))) },
-                    modifier = Modifier.weight(0.35f),
-                    enabled = enabled,
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.label_port)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
+            } else {
+                Username(Modifier.weight(1f))
             }
-        } else {
             OutlinedTextField(
                 value = config.port,
                 onValueChange = { onConfigChange(config.copy(port = it.filter(Char::isDigit).take(5))) },
-                modifier = Modifier.widthIn(max = 160.dp),
-                enabled = enabled,
-                singleLine = true,
+                modifier = Modifier.width(100.dp), enabled = enabled, singleLine = true,
                 label = { Text(stringResource(R.string.label_port)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
         }
-        OutlinedTextField(
-            value = config.username,
-            onValueChange = { onConfigChange(config.copy(username = it)) },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = enabled,
-            singleLine = true,
-            label = { Text(stringResource(R.string.label_ssh_username)) },
-        )
+        if (showHostField) Username(Modifier.fillMaxWidth())
         Text(stringResource(R.string.label_authentication), style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AuthenticationKind.entries.forEach { kind ->
                 FilterChip(
                     selected = config.authenticationKind == kind,
@@ -144,16 +217,7 @@ internal fun RemoteConnectionForm(
             )
         }
         if (config.authenticationKind == AuthenticationKind.PASSWORD) {
-            OutlinedTextField(
-                value = config.password,
-                onValueChange = { onConfigChange(config.copy(password = it)) },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = enabled,
-                singleLine = true,
-                label = { Text(stringResource(R.string.label_password)) },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            )
+            SshSecretField(config.password, { onConfigChange(config.copy(password = it)) }, enabled)
         }
         if (config.authenticationKind == AuthenticationKind.PRIVATE_KEY) {
             OutlinedTextField(
@@ -166,20 +230,47 @@ internal fun RemoteConnectionForm(
                 label = { Text(stringResource(R.string.label_openssh_private_key)) },
                 supportingText = { Text(stringResource(R.string.private_key_storage_description)) },
             )
-            OutlinedTextField(
-                value = config.passphrase,
-                onValueChange = { onConfigChange(config.copy(passphrase = it)) },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = enabled,
-                singleLine = true,
-                label = { Text(stringResource(R.string.label_key_passphrase)) },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            )
+            SshSecretField(config.passphrase, { onConfigChange(config.copy(passphrase = it)) }, enabled, passphrase = true)
         }
-        if (showSubmit) NovaPrimaryButton(onClick = onConnect, enabled = enabled) {
-            Text(connectLabel)
-        }
+        val options = config.shellOptions
+        fun changeOptions(value: ShellOptions) = onConfigChange(config.copy(shellOptions = value))
+        Text(stringResource(R.string.shell_startup), style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.shell_startup_help), style = MaterialTheme.typography.bodySmall)
+        ShellDetectionSetting(
+            tool = "tmux", enabled = enabled, checked = options.tmux, path = options.tmuxPath,
+            onChecked = { changeOptions(options.copy(tmux = it)) },
+            onPath = { changeOptions(options.copy(tmuxPath = it)) },
+        )
+        ShellDetectionSetting(
+            tool = stringResource(R.string.shell_herdr_tui), enabled = enabled, checked = options.herdr, path = options.herdrPath,
+            onChecked = { changeOptions(options.copy(herdr = it)) },
+            onPath = { changeOptions(options.copy(herdrPath = it)) },
+        )
+    }
+}
+
+@Composable
+private fun ShellDetectionSetting(
+    tool: String, enabled: Boolean, checked: Boolean, path: String,
+    onChecked: (Boolean) -> Unit, onPath: (String) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(
+            value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChecked,
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.shell_detect, tool), Modifier.weight(1f))
+        Switch(checked, onCheckedChange = null, enabled = enabled)
+    }
+    if (checked) {
+        val invalid = !ShellOptions.validPath(path)
+        OutlinedTextField(
+            path, { onPath(it.take(4096)) }, Modifier.fillMaxWidth(), enabled = enabled, singleLine = true,
+            label = { Text(stringResource(R.string.shell_path, tool)) },
+            isError = invalid,
+            supportingText = { Text(stringResource(if (invalid) R.string.shell_path_invalid else R.string.shell_path_hint)) },
+        )
     }
 }
 

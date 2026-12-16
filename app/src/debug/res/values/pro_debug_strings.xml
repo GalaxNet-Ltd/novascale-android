@@ -14,4 +14,5 @@
     <string name="herdr_debug_explanation">Only connected, foreground use counts. Short visits accumulate. Closing an attachment releases its reservation; it does not reset accumulated time or used visits. These local stats update each second.</string>
     <string name="herdr_debug_loading">Loading usage…</string>
     <string name="herdr_debug_storage_error">Could not update usage storage. Any counts shown are from the last successful update.</string>
+    <string name="desktop_debug_title">Remote Desktop usage</string>
 </resources>

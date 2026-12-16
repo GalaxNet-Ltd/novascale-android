@@ -15,13 +15,36 @@ import cc.galaxnet.novascale.ui.asUiText
 import org.junit.Assert.assertNotEquals
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class TerminalSessionRegistryTest {
+    @Test
+    fun handoverNotifiesEachRegisteredRuntimeOnceWithoutDialingOrRevivingClosedTabs() {
+        val runtimes = mutableListOf<FakeTerminalRuntime>()
+        val registry = TerminalSessionRegistry(runtimeFactory = { FakeTerminalRuntime().also(runtimes::add) }, testing = Unit)
+        val config = RemoteConnectionConfig(host = "host")
+        val peer = testPeer("host", "Host")
+        val group = registry.getOrCreate("one", "host", peer, config)
+        group.addTab(false)
+        registry.getOrCreate("two", "host", peer, config)
+        group.closeTab(1)
+        registry.checkNetworkChange()
+        assertEquals(listOf(0, 1, 1), runtimes.map { it.networkChanges })
+        assertTrue(runtimes.all { it.connectionRequests.isEmpty() })
+        registry.closeAll()
+        registry.checkNetworkChange()
+        assertEquals(listOf(0, 1, 1), runtimes.map { it.networkChanges })
+    }
+
     @Test
     fun shellExitRemovesSelectedTabAndSelectsItsNeighbor() {
         val runtimes = mutableListOf<FakeTerminalRuntime>()
@@ -40,25 +63,33 @@ class TerminalSessionRegistryTest {
     }
 
     @Test
-    fun backgroundAndLastShellExitUpdateDetachedGroupAndService() {
+    fun backgroundAndLastShellExitUpdateDetachedGroupAndService() = runTest {
         val runtimes = mutableListOf<FakeTerminalRuntime>()
-        val serviceUpdates = mutableListOf<Pair<Boolean, Int>>()
-        val registry = TerminalSessionRegistry(runtimeFactory = { FakeTerminalRuntime().also(runtimes::add) },
-            backgroundServiceUpdater = { enabled, count -> serviceUpdates += enabled to count }, testing = Unit)
+        val counts = mutableListOf<Int>()
+        val registry = TerminalSessionRegistry(runtimeFactory = { FakeTerminalRuntime().also(runtimes::add) }, testing = Unit)
+        registry.connectedCount.onEach { counts += it }.launchIn(backgroundScope)
         val peer = testPeer("host", "Host")
         val config = RemoteConnectionConfig(host = "host")
         val group = registry.getOrCreate("exit", "host", peer, config)
         group.addTab(false)
-        registry.setKeepInBackground(true)
+        group.ensureConnected()
+        runCurrent()
+        assertEquals(listOf(0), counts)
+        runtimes.forEach { it.markConnected() }
+        runCurrent()
+        assertEquals(2, counts.last())
         group.attachView().close()
         runtimes[0].onExited!!.invoke()
+        runCurrent()
+        assertEquals(1, counts.last())
         assertEquals(2, group.selectedTabId.value)
         assertTrue(registry.sessions.value.single().detached)
         val lateExit = runtimes[1].onExited!!
         lateExit()
         assertTrue(group.isClosed.value)
         assertTrue(registry.sessions.value.isEmpty())
-        assertEquals(true to 0, serviceUpdates.last())
+        runCurrent()
+        assertEquals(0, counts.last())
         assertTrue(runtimes.all { it.closed && it.onExited == null })
         val replacement = registry.getOrCreate("exit", "host", peer, config)
         lateExit()
@@ -190,27 +221,32 @@ class TerminalSessionRegistryTest {
     }
 
     @Test
-    fun explicitCloseOwnsRuntimeShutdown() {
+    fun explicitCloseOwnsRuntimeShutdown() = runTest {
         val runtimes = mutableListOf<FakeTerminalRuntime>()
-        val serviceUpdates = mutableListOf<Pair<Boolean, Int>>()
+        val counts = mutableListOf<Int>()
         val registry = TerminalSessionRegistry(
             runtimeFactory = { FakeTerminalRuntime().also(runtimes::add) },
-            backgroundServiceUpdater = { enabled, count -> serviceUpdates += enabled to count },
             testing = Unit,
         )
+        registry.connectedCount.onEach { counts += it }.launchIn(backgroundScope)
         val group = registry.getOrCreate(
             key = "session-3",
             hostId = "node-3",
             peer = testPeer("node-3", "Database"),
             config = RemoteConnectionConfig(host = "database.tailnet.ts.net"),
         )
-        registry.setKeepInBackground(true)
+        runtimes.single().markConnected()
+        runCurrent()
+        runtimes.single().failAuthentication()
+        runCurrent()
+        runtimes.single().markConnected()
+        runCurrent()
         group.closeSession()
+        runCurrent()
 
         assertTrue(runtimes.single().closed)
         assertTrue(registry.sessions.value.isEmpty())
-        assertEquals(true to 1, serviceUpdates[serviceUpdates.lastIndex - 1])
-        assertEquals(true to 0, serviceUpdates.last())
+        assertEquals(listOf(1, 0, 1, 0), counts)
     }
 
     @Test
@@ -253,8 +289,10 @@ class TerminalSessionRegistryTest {
             listOf("Terminal 1".asUiText(), "Terminal 2".asUiText()),
             group.tabs.value.map { it.title },
         )
+        assertTrue(group.tabs.value.none { it.hasCustomTitle })
 
         assertTrue(group.renameTab(group.tabs.value.last().id, " logs "))
+        assertEquals(listOf(false, true), group.tabs.value.map { it.hasCustomTitle })
         assertEquals("logs".asUiText(), group.tabs.value.last().title)
         assertFalse(group.renameTab(group.tabs.value.last().id, "   "))
         assertEquals("logs".asUiText(), group.tabs.value.last().title)
@@ -276,6 +314,8 @@ private class FakeTerminalRuntime : TerminalRuntime {
     override val state: StateFlow<TerminalConnectionState> = mutableState
     override var onExited: (() -> Unit)? = null
     var closed = false
+    var networkChanges = 0
+    override fun checkNetworkChange() { networkChanges++ }
     val resizeEvents = mutableListOf<Pair<Int, Int>>()
     val connectionRequests = mutableListOf<RemoteConnectionConfig>()
     override val activeTransport: SshTransport?

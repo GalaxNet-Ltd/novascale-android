@@ -14,6 +14,7 @@ import androidx.annotation.StringRes
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.nativecore.NativeSessionRequest
 import cc.galaxnet.novascale.nativecore.NativeTerminalTheme
+import cc.galaxnet.novascale.nativecore.ShellOptions
 import cc.galaxnet.novascale.nativecore.SshAuthentication
 import cc.galaxnet.novascale.ui.UiText
 import cc.galaxnet.novascale.ui.uiText
@@ -44,11 +45,15 @@ internal data class RemoteConnectionConfig(
     val password: String = "",
     val privateKey: String = "",
     val passphrase: String = "",
+    val shellOptions: ShellOptions = ShellOptions(),
 ) {
     fun validate(): UiText? = when {
         host.isBlank() -> uiText(R.string.validation_choose_host)
         port.toIntOrNull() !in 1..65535 -> uiText(R.string.validation_port)
         username.isBlank() -> uiText(R.string.validation_username)
+        shellOptions.tmux && !ShellOptions.validPath(shellOptions.tmuxPath) ||
+            shellOptions.herdr && !ShellOptions.validPath(shellOptions.herdrPath) ->
+            uiText(R.string.shell_path_invalid)
         authenticationKind == AuthenticationKind.PASSWORD && password.isEmpty() ->
             uiText(R.string.validation_password)
         authenticationKind == AuthenticationKind.PRIVATE_KEY && privateKey.isBlank() ->
@@ -143,6 +148,7 @@ internal class SshProfileStore(context: Context, private val profileId: String? 
                 password = document.optString("password"),
                 privateKey = document.optString("privateKey"),
                 passphrase = document.optString("passphrase"),
+                shellOptions = ShellOptions.fromSettings(document.optJSONObject("shellOptions")),
             )
         }.getOrNull()
 
@@ -162,6 +168,7 @@ internal class SshProfileStore(context: Context, private val profileId: String? 
             .put("password", config.password)
             .put("privateKey", config.privateKey)
             .put("passphrase", config.passphrase)
+            .put("shellOptions", config.shellOptions.toSettingsJson())
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
         val ciphertext = cipher.doFinal(document.toString().toByteArray(StandardCharsets.UTF_8))

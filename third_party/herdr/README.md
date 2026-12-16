@@ -22,6 +22,16 @@ before committing the render state. Its drawing logic remains upstream-derived.
 The subset does not include the upstream desktop application or a second network
 stack.
 
+## Herdr Core interoperability
+
+The separate Android Core client in `native/nova-core-rust/src/herdr_core/`
+implements generation 1 from the [v0.1.22 public protocol](https://github.com/herdrdev/herdr-core/blob/v0.1.22/schema/README.md)
+and its [OpenRPC schema](https://github.com/herdrdev/herdr-core/blob/v0.1.22/schema/hc.openrpc.json).
+The schema SHA-256 is `e4f018b6b7b11f9b18a1a6bc8d6fb48c89d57e67c930f11bca8da6a068abeeb4`.
+The upstream project uses [Apache-2.0](https://github.com/herdrdev/herdr-core/blob/v0.1.22/LICENSE).
+NovaScale implements the client independently. The server executable and
+schema remain external to the APK.
+
 The Rust dependency lockfile records the exact dependency graph. Changes to
 the upstream pin or subset require source/hash review, protocol tests, real
 server compatibility checks, both Android ABI builds, 16 KiB alignment checks,

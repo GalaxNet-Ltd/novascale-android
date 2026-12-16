@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <activity android:name=".browser.ProxyTestActivity" android:exported="false" />
+        <!-- Match the installed app from the first layout, including pre-Android 11 IME insets. -->
+        <activity android:name=".browser.ProxyTestActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

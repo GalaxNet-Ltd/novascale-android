@@ -1,0 +1,5 @@
+<resources>
+    <string name="terminal_command_running">指令執行中</string>
+    <string name="terminal_command_paused">指令已暫停</string>
+    <string name="terminal_command_error">指令執行錯誤</string>
+</resources>

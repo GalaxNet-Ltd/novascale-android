@@ -64,12 +64,14 @@ internal fun PaywallContent(state: PaywallState, request: PaywallRequest,
                     ProFeature.TAILNETS -> R.string.pro_tailnets_limit
                     ProFeature.HOST_GROUPS -> R.string.pro_groups_limit
                     ProFeature.HERDR_VISITS -> R.string.pro_herdr_limit
+                    ProFeature.DESKTOP_VISITS -> R.string.pro_desktop_limit
                 }), color = NovaTheme.colors.textSecondary, style = MaterialTheme.typography.bodyMedium)
             }
             for ((title, detail) in listOf(
                 R.string.pro_tailnets to R.string.pro_tailnets_detail,
                 R.string.pro_groups to R.string.pro_groups_detail,
                 R.string.pro_herdr to R.string.pro_herdr_detail,
+                R.string.pro_desktop to R.string.pro_desktop_detail,
             )) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = NovaTheme.colors.primary)

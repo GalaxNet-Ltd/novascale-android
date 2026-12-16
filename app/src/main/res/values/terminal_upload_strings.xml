@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 NovaScale contributors. SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="herdr_upload_clipboard">Upload clipboard image</string>
+    <string name="herdr_upload_paste_path">Paste path</string>
+    <string name="herdr_upload_paste_unavailable">The original terminal is unavailable. You can still copy the path.</string>
+    <string name="herdr_upload_copy_failed">Could not copy the path. Try again.</string>
+    <string name="herdr_upload_clipboard_invalid">No readable image on the clipboard. Choose Upload file to select an image.</string>
+    <string name="herdr_upload_image_invalid">The image is invalid, its format is unsupported or its dimensions are too large. Try a smaller image.</string>
+    <string name="herdr_upload_tui_failed">Could not upload the file. Check that SFTP is available on the server and try again.</string>
+    <string name="herdr_upload_tui_size">Choose a file no larger than 64 MiB.</string>
+    <string name="terminal_clipboard_unsupported">Copy one readable file or image, then try again.</string>
+    <string name="terminal_clipboard_uploading">Uploading… Back to cancel</string>
+</resources>

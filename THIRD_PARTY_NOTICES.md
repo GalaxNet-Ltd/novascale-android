@@ -9,10 +9,14 @@ This inventory is maintained from the first implementation slice. Exact source p
 | Google Play Billing | Play-variant purchase integration | Android SDK License | Maven `9.1.0`; hashes, SDK terms and distribution basis under `third_party/play-billing/`. Not bundled in community builds |
 | JSON-java | JVM purchase-receipt tests only | Public Domain | Maven `20250517`; test dependency only, not bundled in APKs; Android uses platform JSON APIs |
 | AndroidX Media3 | Local audio/video playback for SFTP previews | Apache-2.0 | Maven `1.10.1`, commit and AAR hashes under `third_party/media3/` |
-| Tailscale | Embedded tailnet node in the NovaScale Go AAR | BSD-3-Clause | `tailscale.com v1.102.4`; source and Android adaptation record under `third_party/tailscale/` |
+| Tailscale | Embedded tailnet node in the NovaScale Go AAR | BSD-3-Clause | `tailscale.com v1.106.5`; source and Android adaptation record under `third_party/tailscale/` |
+| WireGuard Go | Tailscale peer transport | MIT | `github.com/tailscale/wireguard-go v0.0.0-20261204003109-5d2f71d36889` under `third_party/tailscale/` |
 | Russh and russh-sftp | SSH and SFTP in the Rust core | Apache-2.0 | `russh 0.62.2`, `russh-sftp 2.3.0`; source record under `third_party/russh/` |
+| ring | SSH cryptography and desktop challenge response | Apache-2.0 AND ISC | [ring 0.17.14](https://crates.io/crates/ring/0.17.14) pinned in `native/nova-core-rust/Cargo.lock`. See license notices below. |
 | Herdr | Remote session protocol and terminal surface adaptation | Apache-2.0 | Upstream v0.9.1 commit `065ef9d6a531c49fb8bee7e818ef837065b21ee9`; source and modification record under `third_party/herdr/` |
-| Ghostty `libghostty-vt` | Terminal state engine | MIT | Stable `vt-1.0.0`, commit `0fa3d577a5614150ff8e2c152de5fb9d5c6d2dec`; public C API adapter and source record under `third_party/ghostty/` |
+| rdweb | Desktop session message field definitions | MIT | [Schema pin and source record](third_party/rdweb/README.md) at `6d67e8d89b82c03df60df1adfa5207a0d5802c25` |
+| Herdr Core | Protocol reference for independent client | Apache-2.0 | Generation 1 schema at v0.1.22, recorded in `third_party/herdr/README.md`. The remote server is external. |
+| Ghostty `libghostty-vt` | Terminal state engine | MIT | Stable `vt-1.1.0`, commit `58deb5fb92503433c9da25047f9e7932b0ef1a2c`. Public C API adapter and source record under `third_party/ghostty/` |
 | Highway | Ghostty SIMD kernels and CPU dispatch | BSD-3-Clause (dual Apache-2.0 / BSD-3-Clause upstream) | Version 1.2.0, commit `66486a10623fa0d72fe91260f96c892e41aceb06`; immutable package hash and notice under `third_party/highway/` |
 | simdutf | Ghostty SIMD Base64 decoding | MIT (dual Apache-2.0 / MIT upstream) | Version 9.0.0 vendored by the pinned Ghostty release; source record and notice under `third_party/simdutf/` |
 | Wuffs | Kitty PNG decoding | MIT (dual MIT / Apache-2.0 upstream) | Revision `7411f488fe2e2c205c3d3b3d28638b7356522930`, generated C `0.4.0-alpha.10`; exact Ghostty dependency hash, build recipe and license under `third_party/wuffs/` |
@@ -31,6 +35,90 @@ Before code from any additional upstream project is added, record the immutable 
 Historical source records for the removed Chuchu adapter and Termux UI remain
 under `third_party/chuchu/` and `third_party/termux/`. Neither implementation is
 included in the current build; earlier releases retain their original notices.
+
+## Tailscale Go module
+
+BSD 3-Clause License
+
+Copyright (c) 2020 Tailscale Inc & contributors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## Tailscale Android integration
+
+Copyright (c) 2020 Tailscale & AUTHORS. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Tailscale Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## WireGuard Go MIT license
+
+Copyright (C) 2017-2023 WireGuard LLC. All Rights Reserved.
+Copyright (c) Tailscale Inc & contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ## uucode MIT license
 
@@ -2302,3 +2390,72 @@ necessary.  Here is a sample; alter the names:
   Ty Coon, President of Vice
 
 That's all there is to it!
+
+## rdweb session schema
+
+MIT License
+
+Copyright (c) 2026 bropines and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## ring 0.17.14
+
+The Cargo package SHA-256 is `a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7`.
+The Apache License 2.0 covering BoringSSL-derived code is distributed in LICENSE and in the application license screen.
+
+Copyright 2015-2025 Brian Smith.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
+OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+### once_cell code included in ring
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHOR OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.

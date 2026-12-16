@@ -36,7 +36,7 @@ internal object TerminalAccessoryChecks {
         accessibility.flags = accessibility.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         test.uiAutomation.serviceInfo = accessibility
         val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
-        val flags = mutableIntStateOf(0)
+        val modes = mutableIntStateOf(0)
         val tab = mutableIntStateOf(1)
         val pasteEnabled = mutableStateOf(false)
         val owner = object : LifecycleOwner {
@@ -53,6 +53,7 @@ internal object TerminalAccessoryChecks {
                         var control by remember(tab.intValue) { mutableStateOf(false) }
                         var alt by remember(tab.intValue) { mutableStateOf(false) }
                         var shift by remember(tab.intValue) { mutableStateOf(false) }
+                        val snapshot = TerminalRenderSnapshot(80, 24, emptyList(), mouseFlags = modes.intValue)
                         Column(Modifier.width(339.dp).fillMaxHeight().safeDrawingPadding()) {
                             AndroidView(factory = { context ->
                                 NovaTerminalView(context).also { terminal = it }
@@ -60,14 +61,14 @@ internal object TerminalAccessoryChecks {
                                 view.setOneShotModifiers(control, alt, shift)
                                 view.setTerminalCallbacks(onInput = { sent += it.decodeToString() }, onResize = null,
                                     onModifiersConsumed = { control = false; alt = false; shift = false })
-                                view.submitSnapshot(TerminalRenderSnapshot(80, 24, emptyList(), mouseFlags = flags.intValue shl 9))
+                                view.submitSnapshot(snapshot)
                             }, modifier = Modifier.weight(1f).fillMaxWidth())
                             key(tab.intValue) {
                                 TerminalAccessoryKeyboard(
                                     colors = TerminalChromeColors(Color(0xFF10151B), Color.Black, Color.White,
                                         Color.LightGray, Color.Gray, Color.Cyan, Color.Green, Color.Red),
                                     controlActive = control, altActive = alt, shiftActive = shift,
-                                    bracketedPasteEnabled = pasteEnabled.value, keyboardFlags = flags.intValue,
+                                    bracketedPasteEnabled = pasteEnabled.value, keyboardFlags = snapshot.keyboardEnhancementFlags,
                                     onDetach = {}, onCloseSession = {},
                                     onModifiersChanged = { c, a, s ->
                                         control = c; alt = a; shift = s
@@ -158,7 +159,23 @@ internal object TerminalAccessoryChecks {
         click("Shift"); click("Tab")
         check(sent.toList() == listOf("\u001b[Z")) { "Legacy Shift+Tab: $sent" }
         sent.clear()
-        test.runOnMainSync { flags.intValue = 1 }
+        // Xterm modifyOtherKeys mode 2 spans the accessory, IME and hardware paths.
+        test.runOnMainSync { modes.intValue = 1 shl 15 }
+        settle()
+        click("Shift"); click("Tab")
+        click("Shift")
+        test.runOnMainSync {
+            val input = terminal.onCreateInputConnection(EditorInfo())
+            input.performEditorAction(EditorInfo.IME_ACTION_NONE)
+            input.performEditorAction(EditorInfo.IME_ACTION_NONE)
+            terminal.onKeyDown(KeyEvent.KEYCODE_ENTER,
+                KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_CTRL_ON))
+        }
+        check(sent.toList() == listOf("\u001b[27;2;9~", "\u001b[27;2;13~", "\r", "\u001b[27;5;13~")) {
+            "Xterm modified keys or one-shot consumption failed"
+        }
+        sent.clear()
+        test.runOnMainSync { modes.intValue = 1 shl 9 }
         settle()
         click("Shift"); click("Tab")
         check(sent.toList() == listOf("\u001b[9;2u")) { "Enhanced Shift+Tab: $sent" }

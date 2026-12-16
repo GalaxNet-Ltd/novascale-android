@@ -4,10 +4,10 @@
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
         .ghostty = .{
-            // libghostty-vt 1.0.0 (vt-1.0.0), pinned to its peeled commit.
+            // libghostty-vt 1.1.0 (vt-1.1.0), pinned to its peeled commit.
             // The package version tracks the separate desktop app version.
-            .url = "git+https://github.com/ghostty-org/ghostty#0fa3d577a5614150ff8e2c152de5fb9d5c6d2dec",
-            .hash = "ghostty-1.4.1-dev-5UdBC58_nQWN3FHzqvvLtKzhOKptGc_uH9t7ejdTBGd3",
+            .url = "git+https://github.com/ghostty-org/ghostty#58deb5fb92503433c9da25047f9e7932b0ef1a2c",
+            .hash = "ghostty-1.4.1-dev-5UdBC9VIsAXr_WTePhvqdPvkznxtDut6pE0flQdofJ-u",
         },
     },
     .fingerprint = 0xbcff3f81b94f676a,

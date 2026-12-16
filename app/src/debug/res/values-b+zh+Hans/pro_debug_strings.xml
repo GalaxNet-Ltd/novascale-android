@@ -14,4 +14,5 @@
     <string name="herdr_debug_explanation">仅在已连接且前台使用时计时，短时访问会累计。关闭连接会释放预留额度，但不会清除累计时间或已用次数。统计仅保存在本机，每秒更新。</string>
     <string name="herdr_debug_loading">正在加载用量…</string>
     <string name="herdr_debug_storage_error">无法更新用量存储。显示的数据来自上次成功更新。</string>
+    <string name="desktop_debug_title">远程桌面用量</string>
 </resources>

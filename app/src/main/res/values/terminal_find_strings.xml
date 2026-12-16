@@ -1,0 +1,5 @@
+<resources>
+    <string name="terminal_find">Find in terminal</string>
+    <string name="terminal_find_screen">Find on screen</string>
+    <string name="terminal_find_failed">Try more text</string>
+</resources>

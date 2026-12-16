@@ -1,0 +1,23 @@
+<resources>
+    <string name="terminal_integration">Advanced terminal integration</string>
+    <string name="terminal_integration_detail">Use titles and progress reported by remote programs.</string>
+    <string name="terminal_remote_titles">Show remote titles</string>
+    <string name="terminal_remote_titles_detail">Use titles in SSH tabs and terminal alerts. Custom tab names take priority. Titles can include private details.</string>
+    <string name="terminal_command_progress">Show command progress</string>
+    <string name="terminal_command_progress_detail">Show a progress bar at the top of the SSH terminal when a command reports progress.</string>
+    <string name="background_title">Background &amp; notifications</string>
+    <string name="background_service">Background service</string>
+    <string name="background_waiting">Waiting for an SSH or Herdr session.</string>
+    <string name="background_starting">Starting…</string>
+    <string name="background_active">Active · %1$d SSH · %2$d Herdr</string>
+    <string name="background_unavailable">Service stopped. Android may interrupt sessions in the background.</string>
+    <string name="background_battery">Battery optimization</string>
+    <string name="background_restricted">Restricted. Android may stop background sessions. Check battery usage in App info.</string>
+    <string name="background_optimized">Optimized. Android may pause network access while the phone is idle. Tap for App info.</string>
+    <string name="background_exempt">Exempt from battery optimization. Tap for App info.</string>
+    <string name="background_notification_permission">Notification permission</string>
+    <string name="background_allowed">Allowed. Manage notifications in Android settings.</string>
+    <string name="background_channel_blocked">Terminal alerts are muted. Open channel settings.</string>
+    <string name="background_service_muted">Show the background service notification</string>
+    <string name="background_settings_unavailable">Open App info from Android settings.</string>
+</resources>

@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Real Compose controls, synthetic hosts. Never authenticates to the owner's tailnet. */
 internal object HostRefinementUiChecks {
-    fun run(test: Instrumentation, activity: ProxyTestActivity) {
+    fun run(test: Instrumentation, activity: ProxyTestActivity) = test.uiAutomation.withInteractiveWindows {
         fun find(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
             fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
                 node ?: return null
@@ -38,7 +38,7 @@ internal object HostRefinementUiChecks {
                 for (i in 0 until node.childCount) visit(node.getChild(i))?.let { return it }
                 return null
             }
-            return visit(test.uiAutomation.rootInActiveWindow)
+            return visit(test.uiAutomation.focusedApplicationRoot())
         }
         fun label(text: String) = find { it.text?.toString() == text || it.contentDescription?.toString() == text }
         fun waitFor(text: String): AccessibilityNodeInfo {
@@ -159,49 +159,117 @@ internal object HostRefinementUiChecks {
         val connected = AtomicReference<String?>()
         val executable = AtomicReference<String?>()
         val pickerVisible = mutableStateOf(true)
+        val sessions = mutableStateOf(listOf(HerdrRemoteSession("daily", true, false), HerdrRemoteSession("archived", false, false)))
+        val ready = mutableStateOf(false)
+        val busy = mutableStateOf(true)
+        val status = mutableStateOf<String?>(text(R.string.terminal_status_preparing))
+        val storageError = text(R.string.pro_storage_error)
+        val connect = text(R.string.herdr_connect)
+        val create = text(R.string.herdr_session_new)
+        val useName = text(R.string.herdr_tui_use_name)
+        var failNextVisit = false
         var dismissed = false
         var refreshed = false
+        val refresh = text(R.string.herdr_refresh)
+        val advanced = text(R.string.herdr_advanced)
+        // Header and list accessibility updates can arrive in separate frames.
+        // Refresh the actual button, since the icon can have a cached parent.
+        fun awaitActions(enabled: Boolean, vararg names: String) {
+            var states = emptyMap<String, Boolean?>()
+            repeat(60) {
+                states = names.associateWith { name ->
+                    generateSequence(label(name)) { it.parent }
+                        .firstOrNull { it.refresh() && it.isVisibleToUser && it.isClickable }?.isEnabled
+                }
+                if (states.values.all { it == enabled }) return
+                Thread.sleep(80)
+            }
+            error("Expected picker actions enabled=$enabled, observed $states")
+        }
+        // Unlike waitFor, this must not scroll on behalf of the picker.
+        @Suppress("DEPRECATION") // isChecked is available through API 28.
+        fun awaitVisible(name: String, selectedRow: Boolean = false) {
+            repeat(60) {
+                val node = label(name)
+                if (node?.isVisibleToUser == true && (!selectedRow || generateSequence(node) { it.parent }
+                        .any { it.refresh() && (it.isSelected || it.isChecked) })) return
+                Thread.sleep(100)
+            }
+            error("Picker did not reveal $name")
+        }
         test.runOnMainSync { activity.setContent { NovaScaleTheme(darkTheme = false) {
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                if (pickerVisible.value) HerdrSessionPicker("Build server", listOf(HerdrRemoteSession("daily", true, false), HerdrRemoteSession("archived", false, false)), "",
-                    selected.value, { selected.value = it }, onConnect = { connected.set(it) },
+                if (pickerVisible.value) HerdrSessionPicker("Build server", sessions.value, "",
+                    selected.value, { selected.value = it }, onConnect = {
+                        if (failNextVisit) {
+                            failNextVisit = false
+                            status.value = storageError
+                        } else {
+                            status.value = null
+                            connected.set(it)
+                        }
+                    },
                     onRefresh = { refreshed = true }, onExecutable = { executable.set(it) },
-                    onDismiss = { dismissed = true; pickerVisible.value = false })
+                    onDismiss = { dismissed = true; pickerVisible.value = false },
+                    ready = ready.value, busy = busy.value, status = status.value)
             }
         } } }
-        waitFor(text(R.string.herdr_connect))
-        Thread.sleep(400) // Wait for the native sheet's opening animation before measuring its detent.
+        awaitVisible(text(R.string.terminal_status_preparing))
+        check(label(text(R.string.herdr_default_session)) == null && label("daily") == null)
+        awaitActions(false, connect, create, refresh, advanced)
+        test.runOnMainSync { busy.value = false; status.value = text(R.string.herdr_action_error) }
+        awaitVisible(text(R.string.herdr_action_error))
+        awaitActions(true, refresh, advanced)
+        awaitActions(false, connect, create)
+        check(label(text(R.string.herdr_default_session)) == null)
+        test.runOnMainSync { ready.value = true; status.value = null }
+        awaitVisible("archived")
+        awaitActions(true, connect, create)
         val screenHeight = activity.window.decorView.height
         fun bounds(label: String) = android.graphics.Rect().also { waitFor(label).getBoundsInScreen(it) }
-        val halfTitle = bounds(text(R.string.herdr_choose_session))
-        check(halfTitle.top > screenHeight * .45 && halfTitle.top < screenHeight * .7) { "Picker did not open at medium height: $halfTitle / $screenHeight" }
-        check(bounds(text(R.string.herdr_connect)).bottom < screenHeight) { "Connect is below the half-sheet viewport" }
-        screenshot("herdr-picker-half.png")
-        val expand = AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND.id
-        check(find { node -> node.actionList.any { it.id == expand } }?.performAction(expand) == true)
-        Thread.sleep(400)
-        check(bounds(text(R.string.herdr_choose_session)).top < screenHeight * .3) { "Picker could not expand" }
-        waitFor("archived")
         click("archived")
         check(connected.get() == null) { "Selecting a session connected implicitly" }
         screenshot("round2-herdr-picker.png")
-        click(text(R.string.herdr_connect))
+        click(connect)
         check(connected.get() == "archived") { "Stopped session was not available for connection" }
-        click(text(R.string.herdr_refresh))
+        click(refresh)
         check(refreshed && selected.value == "archived")
-        click(text(R.string.herdr_advanced))
+        click(advanced)
         waitFor(text(R.string.herdr_executable))
         enter("/opt/tools/herdr")
         click(text(R.string.action_save))
         check(executable.get() == "/opt/tools/herdr")
-        click(text(R.string.herdr_session_new))
+
+        test.runOnMainSync { sessions.value = List(80) { HerdrRemoteSession("running-$it", true, false) } }
+        awaitVisible("running-0")
+        test.uiAutomation.waitForIdle(240, 5_000)
+        check(bounds(create).right < bounds(connect).left && bounds(connect).bottom < screenHeight)
+        screenshot("herdr-picker-half.png")
+        val expand = AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND.id
+        find { node -> node.actionList.any { it.id == expand } }?.let {
+            check(it.performAction(expand))
+            Thread.sleep(400)
+        }
+        check(bounds(text(R.string.herdr_choose_session)).top < screenHeight * .3) { "Long picker could not expand" }
+        click(create)
         waitFor(text(R.string.herdr_session_name))
         enter("../invalid")
-        val disabled = waitFor(text(R.string.action_save))
+        val disabled = waitFor(useName)
         check(!disabled.isEnabled || disabled.parent?.isEnabled == false) { "Invalid session name allowed" }
         enter("new-session")
-        click(text(R.string.action_save))
-        click(text(R.string.herdr_connect))
+        click(useName)
+        awaitVisible("new-session", selectedRow = true)
+        check(selected.value == "new-session" && connected.get() == "archived") {
+            "Use name must reveal and select the proposed session without attaching"
+        }
+        // A failed visit reservation leaves discovery ready, even with a long
+        // inventory previously scrolled to the proposed session at the end.
+        test.runOnMainSync { failNextVisit = true }
+        click(connect)
+        awaitVisible(storageError)
+        awaitActions(true, connect)
+        check(ready.value && selected.value == "new-session" && connected.get() == "archived")
+        click(connect)
         check(connected.get() == "new-session")
         click(text(R.string.action_cancel))
         check(dismissed && connected.get() == "new-session") { "Dismissing the picker started another attachment" }
@@ -216,9 +284,12 @@ internal object HostRefinementUiChecks {
                 }
             }
         } }
-        waitFor(text(R.string.herdr_connect)); Thread.sleep(400)
-        check(bounds(text(R.string.herdr_choose_session)).top < screenHeight * .3) { "Large text should open the expanded picker" }
-        check(bounds(text(R.string.herdr_connect)).bottom < screenHeight) { "Large-text Connect is not visible" }
+        awaitVisible(connect)
+        awaitVisible("daily")
+        test.uiAutomation.waitForIdle(240, 5_000)
+        check(bounds("daily").bottom <= bounds(connect).top && bounds(connect).bottom < screenHeight) {
+            "Large-text session list and Connect should both remain visible"
+        }
         screenshot("herdr-picker-large-text.png")
 
         test.runOnMainSync { activity.setContent { NovaScaleTheme(darkTheme = true) {

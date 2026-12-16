@@ -16,7 +16,7 @@
     <string name="pro_herdr_detail">全天隨時開始新的遠端存取。</string>
     <string name="pro_tailnets_limit">免費版可儲存一個 Tailnet。</string>
     <string name="pro_groups_limit">免費版可建立三個自訂主機群組。</string>
-    <string name="pro_herdr_limit">免費版每天可存取 Herdr 三次。已開始的存取可繼續使用。</string>
+    <string name="pro_herdr_limit">Herdr 遠端與 Herdr Core 每天共用三次免費存取。已開始的存取可繼續使用。</string>
     <string name="pro_buy_price">購買 Pro — %1$s</string>
     <string name="pro_buy">購買 Pro</string>
     <string name="pro_later">稍後再說</string>
@@ -32,7 +32,7 @@
     <string name="pro_retry">重試</string>
     <string name="pro_privacy">隱私</string>
     <string name="pro_terms">條款</string>
-    <string name="pro_herdr_remaining">可用 %1$d 次免費 Herdr 存取 · 已預留 %2$d 次。連線使用滿 30 秒計為一次；短時存取會累計。</string>
+    <string name="pro_herdr_remaining">Herdr 遠端與 Core 共用免費額度，剩餘 %1$d 次，已預留 %2$d 次。前景連線使用累計滿 30 秒計一次。</string>
     <string name="pro_herdr_reset">新存取額度將在本地時間 %1$s 零點重設。已開始的存取可繼續。</string>
     <string name="pro_replace_tailnet">取代目前 Tailnet</string>
     <string name="pro_replace_tailnet_description">以新身分取代目前網路。相關本地工具將關閉；取代成功後，舊網路的登入、SSH 憑證及主機信任記錄將移除。取消可保留目前網路。</string>

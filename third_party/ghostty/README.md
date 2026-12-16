@@ -1,10 +1,10 @@
 # Ghostty source record
 
 - Upstream: https://github.com/ghostty-org/ghostty
-- Release: `vt-1.0.0` (libghostty-vt 1.0.0), released 2026-11-06
-- NovaScale build pin: commit `0fa3d577a5614150ff8e2c152de5fb9d5c6d2dec`
-- Signed tag object: `6b38d55f04e66ebecc472d8be19946edcc6d2e9d`
-- Zig package hash: `ghostty-1.4.1-dev-5UdBC58_nQWN3FHzqvvLtKzhOKptGc_uH9t7ejdTBGd3`
+- Release: [`vt-1.1.0`](https://lib.ghostty.org/vt/release-notes.html) (libghostty-vt 1.1.0), released 2026-12-10
+- NovaScale build pin: commit `58deb5fb92503433c9da25047f9e7932b0ef1a2c`
+- Signed tag object: `62d5ea833c7cb469d5c67e75c5c7616433d5b4ba`
+- Zig package hash: `ghostty-1.4.1-dev-5UdBC9VIsAXr_WTePhvqdPvkznxtDut6pE0flQdofJ-u`
 - License: MIT (retained in `LICENSE`)
 - Artifact used: upstream `ghostty-vt-static` public C ABI; SIMD and Kitty graphics enabled
 - Compiler: Zig 0.17.0, Linux x86_64 archive SHA-256
@@ -14,7 +14,7 @@
 
 This is the stable **VT library** release, independent of the desktop app's
 release cycle. The package's `1.4.1-dev` version is desktop metadata at that
-immutable release commit, not a prerelease libghostty-vt dependency.
+immutable release commit.
 
 NovaScale uses the stable **public C ABI** through its independently written
 `native/nova-ghostty-zig/src/nova_vt.c` adapter. The historical directory name
@@ -51,9 +51,10 @@ new output available. A monotonic one-second deadline in the SSH and Herdr event
 loops releases forgotten holds without requiring new network bytes or polling
 an idle terminal. Resize, viewport scrolling and theme changes end a hold.
 
-The engine's default TinyIo and disabled external effects are retained. SSH has
-up to 10,000 scrollback lines, subject to its allocator budget; Herdr explicitly
-has zero local scrollback. Clipboard reads, desktop notifications, host-requested
+The engine's default TinyIo and disabled external effects are retained. SSH keeps
+up to 10,000 local scrollback lines and Herdr Core keeps up to 2,000, subject to
+the allocator budget. Herdr Remote stores scrollback on the server.
+Clipboard reads, desktop notifications, host-requested
 window resizing and Glyph Protocol are disabled. There is no terminal payload
 logging. The public clipboard callback receives decoded text; Rust validates
 UTF-8, and only a focused Android terminal may apply its bounded write event.

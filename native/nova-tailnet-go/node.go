@@ -259,9 +259,9 @@ func (n *Node) Close() error {
 	return nil
 }
 
-// Peer delta streams cannot be combined with NotifyRateLimit as of v1.102.
-const nodeWatchOptions = ipn.NotifyInitialState | ipn.NotifyInitialNetMap | ipn.NotifyNoPrivateKeys | ipn.NotifyPeerChanges
+// Seed discovery from the initial status and keep listening for peer deltas.
+const nodeWatchOptions = ipn.NotifyInitialState | ipn.NotifyInitialStatus | ipn.NotifyPeerChanges | ipn.NotifyPeerPatches
 
 func peerSnapshotChanged(n ipn.Notify) bool {
-	return n.NetMap != nil || n.SelfChange != nil || n.InitialStatus != nil || len(n.PeersChanged) != 0 || len(n.PeersRemoved) != 0 || len(n.PeerChangedPatch) != 0
+	return n.SelfChange != nil || n.InitialStatus != nil || len(n.PeersChanged) != 0 || len(n.PeersRemoved) != 0 || len(n.PeerChangedPatch) != 0
 }

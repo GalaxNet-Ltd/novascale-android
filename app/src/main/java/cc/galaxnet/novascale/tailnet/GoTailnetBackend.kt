@@ -22,6 +22,7 @@ import cc.galaxnet.novascale.core.TailnetPeer
 import cc.galaxnet.novascale.core.TailnetPingFailure
 import cc.galaxnet.novascale.core.TailnetPingResult
 import cc.galaxnet.novascale.core.TailnetState
+import cc.galaxnet.novascale.core.TailnetWireGuardHandshake
 import cc.galaxnet.novascale.gobridge.novatailnet.Node
 import cc.galaxnet.novascale.gobridge.novatailnet.Novatailnet
 import java.util.UUID
@@ -191,6 +192,20 @@ class GoTailnetBackend(context: Context) : TailnetBackend {
     }
 
     override suspend fun ping(address: String): TailnetPingResult =
+        runPing(address) { activeNode, requestId -> activeNode.pingJSON(requestId, address, 2_000) }
+
+    override suspend fun pingPeer(
+        address: String,
+        expectedNodeKeyDigest: String?,
+        probeHandshake: Boolean,
+    ): TailnetPingResult = runPing(address) { activeNode, requestId ->
+        activeNode.pingPeerJSON(requestId, address, expectedNodeKeyDigest.orEmpty(), probeHandshake, 2_000)
+    }
+
+    private suspend fun runPing(
+        address: String,
+        request: (Node, String) -> String,
+    ): TailnetPingResult =
         suspendCancellableCoroutine { continuation ->
             val activeNode = node
             if (activeNode == null) {
@@ -208,11 +223,17 @@ class GoTailnetBackend(context: Context) : TailnetBackend {
                 activeNode.cancelPing(requestId)
             }
             pingExecutor.execute {
+                if (!continuation.isActive) return@execute
                 val result = runCatching {
-                    parsePingResult(
-                        raw = activeNode.pingJSON(requestId, address, 2_000),
-                        requestedAddress = address,
-                    )
+                    if (node !== activeNode) {
+                        throw TailnetBackendException(appContext.getString(R.string.tailnets_connection_changed))
+                    }
+                    val raw = request(activeNode, requestId)
+                    // An old profile can have a peer at the same IP as the replacement.
+                    if (node !== activeNode) {
+                        throw TailnetBackendException(appContext.getString(R.string.tailnets_connection_changed))
+                    }
+                    parsePingResult(raw, address)
                 }.recoverCatching { error ->
                     throw TailnetBackendException(
                         appContext.getString(R.string.error_ping_peer),
@@ -484,6 +505,7 @@ class GoTailnetBackend(context: Context) : TailnetBackend {
                         addresses = peer.optJSONArray("addresses").toStrings(),
                         online = peer.optBoolean("online"),
                         sshAvailable = peer.optBoolean("sshAvailable"),
+                        nodeKeyDigest = peer.optString("nodeKeyDigest").takeIf { it.length == 64 && it.all { c -> c in 'a'..'f' || c in '0'..'9' } },
                         os = peer.optString("os").ifBlank { null },
                     ),
                 )
@@ -502,34 +524,6 @@ class GoTailnetBackend(context: Context) : TailnetBackend {
     private fun JSONArray?.toStrings(): List<String> {
         if (this == null) return emptyList()
         return List(length()) { index -> getString(index) }
-    }
-
-    private fun parsePingResult(raw: String, requestedAddress: String): TailnetPingResult {
-        val document = JSONObject(raw)
-        val failure = when (document.optString("failure")) {
-            "" -> null
-            "timeout" -> TailnetPingFailure.TIMEOUT
-            else -> TailnetPingFailure.UNREACHABLE
-        }
-        val path = when (document.optString("path")) {
-            "direct" -> TailnetConnectionPath.DIRECT
-            "derp" -> TailnetConnectionPath.DERP_RELAY
-            "peer-relay" -> TailnetConnectionPath.PEER_RELAY
-            else -> null
-        }
-        return TailnetPingResult(
-            address = document.optString("ip").ifBlank { requestedAddress },
-            latencyMilliseconds = if (failure == null && document.has("latencyMillis")) {
-                document.getDouble("latencyMillis")
-            } else {
-                null
-            },
-            failure = failure,
-            path = path,
-            directEndpoint = document.optString("directEndpoint").ifBlank { null },
-            relayRegion = document.optString("relayRegion").ifBlank { null },
-            peerRelayEndpoint = document.optString("peerRelayEndpoint").ifBlank { null },
-        )
     }
 
     private data class ParsedStatus(
@@ -582,3 +576,36 @@ class TailnetBackendException(message: String, cause: Throwable? = null) : Excep
 
 internal fun backendCanBeReportedConnected(backendState: String, hasIdentity: Boolean): Boolean =
     backendState.equals("Running", ignoreCase = true) && hasIdentity
+
+internal fun parsePingResult(raw: String, requestedAddress: String): TailnetPingResult {
+    val document = JSONObject(raw)
+    val failure = when (document.optString("failure")) {
+        "" -> null
+        "timeout" -> TailnetPingFailure.TIMEOUT
+        else -> TailnetPingFailure.UNREACHABLE
+    }
+    val path = when (document.optString("path")) {
+        "direct" -> TailnetConnectionPath.DIRECT
+        "derp" -> TailnetConnectionPath.DERP_RELAY
+        "peer-relay" -> TailnetConnectionPath.PEER_RELAY
+        else -> null
+    }
+    return TailnetPingResult(
+        address = document.optString("ip").ifBlank { requestedAddress },
+        latencyMilliseconds = if (failure == null && document.has("latencyMillis")) {
+            document.getDouble("latencyMillis")
+        } else {
+            null
+        },
+        failure = failure,
+        path = path,
+        directEndpoint = document.optString("directEndpoint").ifBlank { null },
+        relayRegion = document.optString("relayRegion").ifBlank { null },
+        peerRelayEndpoint = document.optString("peerRelayEndpoint").ifBlank { null },
+        wireGuardHandshake = if (failure != null) null else when (document.optString("wireGuardHandshake")) {
+            "hybrid" -> TailnetWireGuardHandshake.HYBRID_POST_QUANTUM
+            "classic" -> TailnetWireGuardHandshake.CLASSIC
+            else -> null
+        },
+    )
+}

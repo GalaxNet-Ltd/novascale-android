@@ -53,7 +53,8 @@ internal class TerminalSettingsViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = TerminalSettingsUiState(),
+        // Avoid displaying a live title in a new window before its preference arrives.
+        initialValue = TerminalSettingsUiState(settings = TerminalSettings(advancedTerminalIntegration = false)),
     )
 
     fun selectTheme(theme: TerminalThemePalette) {

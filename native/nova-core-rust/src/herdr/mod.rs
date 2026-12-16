@@ -10,6 +10,7 @@ mod capped_writer;
 mod navigation;
 mod preflight;
 mod scroll;
+mod status;
 mod viewport;
 pub use navigation::{ActionResult, NativeAction};
 
@@ -24,12 +25,10 @@ mod raw_input;
 mod render_ansi;
 #[path = "vendor/terminal_theme.rs"]
 mod terminal_theme;
+#[path = "vendor/input"]
 mod input {
-    #[path = "../vendor/input/encode.rs"]
     mod encode;
-    #[path = "../vendor/input/model.rs"]
     mod model;
-    #[path = "../vendor/input/parse.rs"]
     mod parse;
     pub use encode::{encode_key, encode_mouse_button, encode_mouse_scroll, encode_terminal_key};
     pub use model::{
@@ -105,6 +104,7 @@ struct Projection<'a> {
 
 #[derive(Default)]
 pub struct Output {
+    pub statuses: Vec<serde_json::Value>,
     pub action_result: Option<ActionResult>,
     pub health_result: Option<(String, bool)>,
     pub outbound: Vec<u8>,
@@ -120,6 +120,7 @@ pub struct Client {
     buffer: Vec<u8>,
     welcome: Option<EndpointServerWelcome>,
     snapshot: Option<ClientShellSnapshot>,
+    statuses: status::Reports,
     surface: Option<PaneSurfaceFrame>,
     encoder: BlitEncoder,
     repaint_pending: bool,
@@ -142,6 +143,7 @@ impl Client {
             buffer: Vec::new(),
             welcome: None,
             snapshot: None,
+            statuses: status::Reports::default(),
             surface: None,
             encoder: BlitEncoder::new(),
             repaint_pending: false,
@@ -362,10 +364,17 @@ impl Client {
                     if old.revision >= s.revision {
                         return Ok(());
                     }
+                    self.statuses.changes(old, &s, &mut out.statuses);
                 }
                 self.snapshot = Some(s);
                 self.render(out)?;
                 self.publish(out)?;
+            }
+            ServerMessage::SemanticNotification(event) => {
+                if let Some(snapshot) = &self.snapshot {
+                    self.statuses
+                        .notification(snapshot, &event, &mut out.statuses);
+                }
             }
             ServerMessage::PaneSurface(s) => {
                 if self.welcome.is_none() {

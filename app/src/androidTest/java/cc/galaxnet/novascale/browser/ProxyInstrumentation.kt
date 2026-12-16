@@ -3,6 +3,7 @@
 package cc.galaxnet.novascale.browser
 
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.safeDrawingPadding
 import android.app.Activity
@@ -26,6 +27,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** No tailnet credentials or external network required. Exercises the installed WebView. */
 class ProxyInstrumentation : Instrumentation() {
+    private var desktopPort: Int? = null
+    private var stockDesktop: StockDesktopChecks? = null
     private var liveRetryHost = ""
     private var accessoryOnly = false
     private var sshRetryOnly = false
@@ -66,10 +69,102 @@ class ProxyInstrumentation : Instrumentation() {
     private var reviewFixesOnly = false
     private var sftpLinksOnly = false
     private var uiPolishOnly = false
-    override fun onCreate(arguments: Bundle?) { super.onCreate(arguments); reviewFixesOnly = arguments?.getString("suite") == "review-fixes"; sftpLinksOnly = arguments?.getString("suite") == "sftp-links"; uiPolishOnly = arguments?.getString("suite") == "ui-polish"; browserLibraryOnly = arguments?.getString("suite") == "browser-library"; herdrRecovery = arguments?.getString("herdrRecovery") == "true"; sessionResumeOnly = arguments?.getString("suite") == "session-resume"; terminalRegressionsOnly = arguments?.getString("suite") == "terminal-regressions"; renderingOnly = arguments?.getString("suite") == "renderer"; proOnly = arguments?.getString("suite") == "pro-enforcement"; billingOnly = arguments?.getString("suite") == "billing"; tailnetProfilesOnly = arguments?.getString("suite") == "tailnet-profiles"; tailnetProfilesUiOnly = arguments?.getString("suite") == "tailnet-profiles-ui"; herdrControlsOnly = arguments?.getString("suite") == "herdr-controls"; herdrLiveUiOnly = arguments?.getString("suite") == "herdr-live-ui"; hostRefinementOnly = arguments?.getString("suite") == "host-refinement"; liveRetryHost = if (arguments?.getString("suite") == "ssh-retry-live") arguments.getString("host").orEmpty() else ""; accessoryOnly = arguments?.getString("suite") == "accessory"; sshRetryOnly = arguments?.getString("suite") == "ssh-retry"; herdrNativeOnly = arguments?.getString("suite") == "herdr-native"; sshPort = arguments?.getString("sshPort")?.toIntOrNull() ?: 0; sshPort2 = arguments?.getString("sshPort2")?.toIntOrNull() ?: 0; sshFingerprint = arguments?.getString("sshFingerprint").orEmpty(); herdrExecutable = arguments?.getString("herdrExecutable").orEmpty(); herdrSession = arguments?.getString("herdrSession").orEmpty(); herdrStress = arguments?.getString("herdrStress") == "true"; graphicsOnly = arguments?.getString("suite") == "graphics"; keyboardOnly = arguments?.getString("suite") == "keyboard"; authOnly = arguments?.getString("suite") == "auth"; homeOnly = arguments?.getString("suite") == "home"; detailsOnly = arguments?.getString("suite") == "details"; traditionalHostOnly = arguments?.getString("suite") == "traditional-host"; hostGroupsOnly = arguments?.getString("suite") == "host-groups"; hostPinsOnly = arguments?.getString("suite") == "host-pins"; hostPinsUiOnly = arguments?.getString("suite") == "host-pins-ui"; herdrHostUiOnly = arguments?.getString("suite") == "herdr-host-ui"; hostGroupsUiOnly = arguments?.getString("suite") == "host-groups-ui"; insetsOnly = arguments?.getString("suite") == "insets"; mouseOnly = arguments?.getString("suite") == "mouse"; uiOnly = arguments?.getString("suite") in listOf("ui", "ui-dark"); darkUi = arguments?.getString("suite") == "ui-dark"; start() }
+    private var shellSessionsOnly = false
+    private var herdrCoreOnly = false
+    private var herdrPickersOnly = false
+    private var herdrUploadsOnly = false
+    private var alertPermission: String? = null
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        if (arguments?.getString("suite") == "desktop") {
+            desktopPort = arguments.getString("desktopPort")?.toIntOrNull() ?: 0
+            if (arguments.getString("stock") == "true") stockDesktop = StockDesktopChecks(arguments)
+        }
+        if (arguments?.getString("suite") == "terminal-alerts") {
+            alertPermission = arguments.getString("notificationPermission") ?: "current"
+        }
+        shellSessionsOnly = arguments?.getString("suite") == "ssh-shell"
+        herdrCoreOnly = arguments?.getString("suite") == "herdr-core"
+        herdrPickersOnly = arguments?.getString("suite") == "herdr-pickers"
+        herdrUploadsOnly = arguments?.getString("suite") == "herdr-uploads"
+        reviewFixesOnly = arguments?.getString("suite") == "review-fixes"; sftpLinksOnly = arguments?.getString("suite") == "sftp-links"; uiPolishOnly = arguments?.getString("suite") == "ui-polish"; browserLibraryOnly = arguments?.getString("suite") == "browser-library"; herdrRecovery = arguments?.getString("herdrRecovery") == "true"; sessionResumeOnly = arguments?.getString("suite") == "session-resume"; terminalRegressionsOnly = arguments?.getString("suite") == "terminal-regressions"; renderingOnly = arguments?.getString("suite") == "renderer"; proOnly = arguments?.getString("suite") == "pro-enforcement"; billingOnly = arguments?.getString("suite") == "billing"; tailnetProfilesOnly = arguments?.getString("suite") == "tailnet-profiles"; tailnetProfilesUiOnly = arguments?.getString("suite") == "tailnet-profiles-ui"; herdrControlsOnly = arguments?.getString("suite") == "herdr-controls"; herdrLiveUiOnly = arguments?.getString("suite") == "herdr-live-ui"; hostRefinementOnly = arguments?.getString("suite") == "host-refinement"; liveRetryHost = if (arguments?.getString("suite") == "ssh-retry-live") arguments.getString("host").orEmpty() else ""; accessoryOnly = arguments?.getString("suite") == "accessory"; sshRetryOnly = arguments?.getString("suite") == "ssh-retry"; herdrNativeOnly = arguments?.getString("suite") == "herdr-native"; sshPort = arguments?.getString("sshPort")?.toIntOrNull() ?: 0; sshPort2 = arguments?.getString("sshPort2")?.toIntOrNull() ?: 0; sshFingerprint = arguments?.getString("sshFingerprint").orEmpty(); herdrExecutable = arguments?.getString("herdrExecutable").orEmpty(); herdrSession = arguments?.getString("herdrSession").orEmpty(); herdrStress = arguments?.getString("herdrStress") == "true"; graphicsOnly = arguments?.getString("suite") == "graphics"; keyboardOnly = arguments?.getString("suite") == "keyboard"; authOnly = arguments?.getString("suite") == "auth"; homeOnly = arguments?.getString("suite") == "home"; detailsOnly = arguments?.getString("suite") == "details"; traditionalHostOnly = arguments?.getString("suite") == "traditional-host"; hostGroupsOnly = arguments?.getString("suite") == "host-groups"; hostPinsOnly = arguments?.getString("suite") == "host-pins"; hostPinsUiOnly = arguments?.getString("suite") == "host-pins-ui"; herdrHostUiOnly = arguments?.getString("suite") == "herdr-host-ui"; hostGroupsUiOnly = arguments?.getString("suite") == "host-groups-ui"; insetsOnly = arguments?.getString("suite") == "insets"; mouseOnly = arguments?.getString("suite") == "mouse"; uiOnly = arguments?.getString("suite") in listOf("ui", "ui-dark"); darkUi = arguments?.getString("suite") == "ui-dark"; start() }
     override fun onStart() {
         val result = Bundle()
         try {
+            desktopPort?.let { port ->
+                val activity = startActivitySync(Intent(targetContext, ProxyTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                try {
+                    val stock = stockDesktop
+                    if (stock == null) {
+                        DesktopChecks.run(this, activity, port)
+                        result.putString("stream", "PASS: Desktop Direct IP, approval, VP8 rendering, input permissions and cancellation.\n")
+                    } else {
+                        stock.run(this, activity, port)
+                        result.putString("stream", "PASS: Stock desktop authentication, visible video and control gate.\n")
+                    }
+                } finally {
+                    runOnMainSync { activity.finish() }
+                }
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            alertPermission?.let { mode ->
+                BackgroundSettingsChecks.run(this)
+                val permission = TerminalAlertChecks.run(this, mode)
+                result.putString("stream", "PASS: Service toggle, session counts, terminal alerts ($permission), foreground banner, background policy, privacy and routing.\n")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            if (herdrUploadsOnly) {
+                TerminalClipboardChecks.run()
+                HerdrImageChecks.run()
+                val activity = startActivitySync(Intent(targetContext, ProxyTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                try {
+                    HerdrUploadUiChecks.run(this, activity as ProxyTestActivity)
+                } finally {
+                    runOnMainSync { activity.finish() }
+                }
+                result.putString("stream", "PASS: Terminal clipboard types, image preparation, upload controls, explicit copy and paste.\n")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            if (herdrPickersOnly) {
+                val activity = startActivitySync(Intent(targetContext, ProxyTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                try {
+                    HerdrPickerUiChecks(this, activity as ProxyTestActivity).run()
+                } finally {
+                    runOnMainSync { activity.finish() }
+                }
+                result.putString("stream", "PASS: Herdr picker visibility, shared visits, navigation and accessible actions.\n")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            if (herdrCoreOnly) {
+                val terminal = HerdrCoreChecks.run(sshPort, sshFingerprint, herdrExecutable)
+                val activity = startActivitySync(Intent(targetContext, ProxyTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                try {
+                    HerdrCoreUiChecks.run(this, activity as ProxyTestActivity, sshPort, sshFingerprint, herdrExecutable, terminal)
+                } finally {
+                    runOnMainSync { activity.finish() }
+                }
+                result.putString("stream", "PASS: Herdr Core creation, input, reconnect, picker and shared usage.\n")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            if (shellSessionsOnly) {
+                val activity = startActivitySync(Intent(targetContext, ProxyTestActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ProxyTestActivity
+                try {
+                    runOnMainSync { activity.enableEdgeToEdge() }
+                    ShellSessionChecks.checkPicker(this, activity)
+                    ShellSessionChecks.run(this, activity, sshPort, sshFingerprint, herdrSession.ifBlank { "dev" })
+                } finally {
+                    runOnMainSync { activity.finish() }
+                }
+                result.putString("stream", "PASS: SSH shell detection, attachment, clipboard uploads, reconnect, detach and shell exit.\n")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             val activity = startActivitySync(Intent(targetContext, ProxyTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             runOnMainSync { activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
             try {
@@ -94,7 +189,9 @@ class ProxyInstrumentation : Instrumentation() {
                 } else if (herdrControlsOnly) {
                     HerdrControlUiChecks.run(this, activity as ProxyTestActivity)
                 } else if (herdrLiveUiOnly) {
-                    HerdrLiveUiChecks.run(this, activity as ProxyTestActivity, sshPort, sshFingerprint, herdrExecutable, herdrSession, recovery = herdrRecovery)
+                    uiAutomation.withInteractiveWindows {
+                        HerdrLiveUiChecks.run(this, activity as ProxyTestActivity, sshPort, sshFingerprint, herdrExecutable, herdrSession, recovery = herdrRecovery)
+                    }
                     if (!herdrRecovery) HerdrLifecycleChecks.run(this, listOf(sshPort, sshPort2), sshFingerprint, herdrExecutable, herdrSession)
                 } else if (hostRefinementOnly) {
                     HostRefinementUiChecks.run(this, activity as ProxyTestActivity)
@@ -149,7 +246,7 @@ class ProxyInstrumentation : Instrumentation() {
                 exercise(activity, "http://fixture.invalid/page", false, hostOpen = true)
                 }
             } finally { runOnMainSync { activity.finish() } }
-            result.putString("stream", if (reviewFixesOnly) "PASS: browser proxy disable/enable/retry/profile gating, cursor choices, destructive styles and onboarding.\n" else if (sftpLinksOnly) "PASS: real SFTP folder/file/relative/absolute/chained links, target-preserving saves, preview/download, unavailable links, rename/unlink and arrow badges.\n" else if (uiPolishOnly) "PASS: UI review captures at normal and 200% text size.\n" else if (browserLibraryOnly) "PASS: encrypted browser library, persistence, profile isolation, concurrent visits, retention and cleanup.\n" else if (sessionResumeOnly) "PASS: launcher/Recents return, recreation, independent terminal windows and explicit detach.\n" else if (terminalRegressionsOnly) "PASS: terminal viewport clipping and composed/hardware shortcuts.\n" else if (renderingOnly) "PASS: independent terminal renderer, bounded caches, pixels, composition and selection.\n" else if (proOnly) "PASS: Pro limits, concurrent group admission, tailnet migration/replacement, Room usage and debug controls; no checkout." else if (billingOnly) "PASS: native paywall, cancelled checkout, pending payment, verified unlock, restore and Room persistence; fixture store only.\n" else if (tailnetProfilesOnly) "PASS: profile migration, same-server identities, encrypted SSH/trust/proxy isolation, selection persistence and deletion recovery.\n" else if (tailnetProfilesUiOnly) "PASS: native tailnet switcher, add/rename/remove and switch cancellation.\n" else if (herdrControlsOnly) "PASS: native Herdr agent/workspace/tab controls, action targets, close cancellation and capability gating.\n" else if (herdrLiveUiOnly) "PASS: Herdr live UI input, retained detach, same-session reconnect and close cancellation.\n" else if (hostRefinementOnly) "PASS: host search, direct group filter, bulk assignment, inline group creation, retained Herdr sessions and explicit session selection.\n" else if (liveRetryHost.isNotEmpty()) "PASS: owner-host rejected wrong password then accepted saved credentials in the same runtime; saved profile unchanged.\n" else if (accessoryOnly) "PASS: compact accessory layout, modifiers, arrows and cancellation.\n" else if (sshRetryOnly) "PASS: real SSH password failure, Retry, corrected credentials in the same group/runtime and healthy reattachment.\n" else if (herdrNativeOnly) "PASS: Herdr JNI descriptor ownership, stalled-handshake cancellation, and optional controlled SSH host-key rejection.\n${HerdrNativeChecks.memorySample}\n" else if (graphicsOnly) "PASS: native Kitty RGBA/PNG/zlib/chunks, crop/scale, replacement, clear/delete/reset, alternate screen, scrollback, malformed/oversized/local-transfer rejection and Canvas pixel rendering.\n" else if (keyboardOnly) "PASS: native keyboard modes; Shift, newline, tap/drag arrows, repeat, cancellation and tab disposal; IME/hardware input.\n" else if (authOnly) "PASS: secure auth-key entry, pending/approval states, cancellation, browser handoff, connected completion.\n" else if (homeOnly) "PASS: onboarding navigation, Hosts/Sessions separation, signed-out login.\n" else if (traditionalHostOnly) "PASS: traditional host CRUD, encrypted credentials and route persistence.\n" else if (hostGroupsOnly) "PASS: host group CRUD, membership, scoping and migration.\n" else if (hostPinsOnly) "PASS: host pin membership, scoping, deletion and migration.\n" else if (hostPinsUiOnly) "PASS: pinned host UI ordering and accessible controls.\n" else if (herdrHostUiOnly) "PASS: Herdr host actions for tailnet and traditional hosts.\n" else if (hostGroupsUiOnly) "PASS: host group UI filtering and accessible assignment.\n" else if (detailsOnly) "PASS: local tailnet identity, logout transition and version details.\n" else if (insetsOnly) "PASS: edge-to-edge top bar and SSH password above IME.\n" else if (uiOnly) "PASS: host cards and SSH toolbar.\n" else if (mouseOnly) "PASS: native Ghostty mouse modes; confirmed tap, swipe wheel, hold-drag/cancel, two-finger right click, normal scrollback.\n" else "PASS: second-UID native proxy rejection; WebView authenticated HTTP and HTTPS CONNECT; manual Go, app navigation toggle, retained DOM/history/scroll across app sections, browser tabs, favorites, Find in Page and fullscreen cleanup; no tailnet login used.\n")
+            result.putString("stream", if (reviewFixesOnly) "PASS: browser proxy disable/enable/retry/profile gating, cursor choices, destructive styles and onboarding.\n" else if (sftpLinksOnly) "PASS: real SFTP folder/file/relative/absolute/chained links, target-preserving saves, preview/download, unavailable links, rename/unlink and arrow badges.\n" else if (uiPolishOnly) "PASS: UI review captures at normal and 200% text size.\n" else if (browserLibraryOnly) "PASS: encrypted browser library, persistence, profile isolation, concurrent visits, retention and cleanup.\n" else if (sessionResumeOnly) "PASS: launcher/Recents return, recreation, independent terminal windows and explicit detach.\n" else if (terminalRegressionsOnly) "PASS: terminal viewport clipping and composed/hardware shortcuts.\n" else if (renderingOnly) "PASS: independent terminal renderer, bounded caches, pixels, composition and selection.\n" else if (proOnly) "PASS: Pro limits, concurrent group admission, tailnet migration/replacement, Room usage and debug controls; no checkout." else if (billingOnly) "PASS: native paywall, cancelled checkout, pending payment, verified unlock, restore and Room persistence; fixture store only.\n" else if (tailnetProfilesOnly) "PASS: profile migration, same-server identities, encrypted SSH/trust/proxy isolation, selection persistence and deletion recovery.\n" else if (tailnetProfilesUiOnly) "PASS: native tailnet switcher, add/rename/remove and switch cancellation.\n" else if (herdrControlsOnly) "PASS: native Herdr agent/workspace/tab controls, action targets, close cancellation and capability gating.\n" else if (herdrLiveUiOnly) "PASS: Herdr live UI input, retained detach, same-session reconnect and close cancellation.\n" else if (hostRefinementOnly) "PASS: host search, direct group filter, bulk assignment, inline group creation, retained Herdr sessions and explicit session selection.\n" else if (liveRetryHost.isNotEmpty()) "PASS: owner-host rejected wrong password then accepted saved credentials in the same runtime; saved profile unchanged.\n" else if (accessoryOnly) "PASS: compact accessory layout, modifiers, arrows and cancellation.\n" else if (sshRetryOnly) "PASS: real SSH password failure, Retry, corrected credentials in the same group/runtime and healthy reattachment.\n" else if (herdrNativeOnly) "PASS: Herdr JNI descriptor ownership, stalled-handshake cancellation, and optional controlled SSH host-key rejection.\n${HerdrNativeChecks.memorySample}\n" else if (graphicsOnly) "PASS: native Kitty RGBA/PNG/zlib/chunks, crop/scale, replacement, clear/delete/reset, alternate screen, scrollback, malformed/oversized/local-transfer rejection and Canvas pixel rendering.\n" else if (keyboardOnly) "PASS: native keyboard modes; Shift, newline, tap/drag arrows, repeat, cancellation and tab disposal; IME/hardware input.\n" else if (authOnly) "PASS: secure auth-key entry, pending/approval states, cancellation, browser handoff, connected completion.\n" else if (homeOnly) "PASS: onboarding navigation, Hosts/Sessions separation, signed-out login.\n" else if (traditionalHostOnly) "PASS: traditional host CRUD, encrypted credentials and route persistence.\n" else if (hostGroupsOnly) "PASS: host group CRUD, membership, scoping and migration.\n" else if (hostPinsOnly) "PASS: host pin membership, scoping, deletion and migration.\n" else if (hostPinsUiOnly) "PASS: pinned host UI ordering and accessible controls.\n" else if (herdrHostUiOnly) "PASS: Herdr and Desktop host actions, direct and Tailscale routes, credential isolation and setup allowance.\n" else if (hostGroupsUiOnly) "PASS: host group UI filtering and accessible assignment.\n" else if (detailsOnly) "PASS: local tailnet identity, logout transition and version details.\n" else if (insetsOnly) "PASS: SSH settings sheets, IME, masked credentials, saving, removal and dismissal.\n" else if (uiOnly) "PASS: host cards and SSH toolbar.\n" else if (mouseOnly) "PASS: native Ghostty mouse modes; confirmed tap, swipe wheel, hold-drag/cancel, two-finger right click, normal scrollback.\n" else "PASS: second-UID native proxy rejection; WebView authenticated HTTP and HTTPS CONNECT; manual Go, app navigation toggle, retained DOM/history/scroll across app sections, browser tabs, favorites, Find in Page and fullscreen cleanup; no tailnet login used.\n")
             finish(Activity.RESULT_OK, result)
         } catch (error: Throwable) {
             result.putString("stream", "FAIL: ${error.javaClass.simpleName}: ${error.message} at ${error.stackTrace.firstOrNull { it.className.startsWith("cc.galaxnet") } ?: error.stackTrace.firstOrNull()}\n")
@@ -172,9 +269,7 @@ class ProxyInstrumentation : Instrumentation() {
         } finally { node.close(); directory.deleteRecursively() }
     }
     private fun exercise(activity: Activity, url: String, connect: Boolean, hostOpen: Boolean = false) {
-        // Match MainActivity's manifest contract; the generic test host defaults to pan.
         runOnMainSync {
-            activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             androidx.core.view.WindowCompat.setDecorFitsSystemWindows(activity.window, false)
         }
         val listener = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))

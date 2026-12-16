@@ -16,6 +16,34 @@ class TerminalKeyInputTest {
         assertEquals("\u001b[97;2u", terminalTextInput("A", shift, keyboardFlags = 9).decodeToString())
     }
 
+    @Test fun xtermMode2SeparatesModifiedKeysBeforeLegacyControlFolding() {
+        val flags = TerminalRenderSnapshot(80, 24, emptyList(), mouseFlags = 1 shl 15).keyboardEnhancementFlags
+        val shift = TerminalKeyModifiers(shift = true)
+        val ctrl = TerminalKeyModifiers(control = true)
+        assertEquals("\u001b[27;2;13~", terminalTextInput("\r\n", shift, flags).decodeToString())
+        assertEquals("\u001b[27;5;13~", terminalTextInput("\r", ctrl, flags).decodeToString())
+        assertEquals("\u001b[27;2;9~", terminalTextInput("\t", shift, flags).decodeToString())
+        assertEquals("\u001b[27;5;105~", terminalTextInput("i", ctrl, flags).decodeToString())
+        assertEquals("\u001b[27;6;72~", terminalTextInput("h", ctrl.copy(shift = true), flags).decodeToString())
+        assertEquals("\u001b[27;3;27~", terminalTextInput("\u001b", TerminalKeyModifiers(alt = true), flags).decodeToString())
+        assertEquals("\u001b[27;8;127~", terminalTextInput("\u007f", TerminalKeyModifiers(true, true, true), flags).decodeToString())
+        assertEquals("\b", terminalTextInput("\u007f", ctrl, flags).decodeToString())
+    }
+
+    @Test fun xtermMode2PreservesOrdinaryCommitsAndDefersToKitty() {
+        val shift = TerminalKeyModifiers(shift = true)
+        val ctrl = TerminalKeyModifiers(control = true)
+        val flags = MODIFY_OTHER_KEYS_2
+        assertEquals("\r", terminalTextInput("\n", TerminalKeyModifiers(), flags).decodeToString())
+        assertEquals("!", terminalTextInput("!", shift, flags).decodeToString())
+        assertEquals("Abc", terminalTextInput("abc", shift, flags).decodeToString())
+        assertEquals("中文😀", terminalTextInput("中文😀", ctrl, flags).decodeToString())
+        assertEquals("\u001b[13;2u", terminalTextInput("\r", shift, flags or 1).decodeToString())
+        assertEquals("\u001b[97;2u", terminalTextInput("A", shift, flags or 9).decodeToString())
+        assertEquals("\t", terminalTextInput("i", ctrl, flags or 1).decodeToString())
+        assertEquals("\t", terminalTextInput("i", ctrl, 0).decodeToString())
+    }
+
     @Test fun navigationCombinesAllModifierBits() {
         for (mask in 0..7) {
             val modifiers = TerminalKeyModifiers(mask and 4 != 0, mask and 2 != 0, mask and 1 != 0)
@@ -44,6 +72,7 @@ class TerminalKeyInputTest {
         val snapshot = TerminalRenderSnapshot(80, 24, emptyList(), mouseFlags = 20 or 256 or (9 shl 9))
         assertEquals(true, snapshot.bracketedPasteEnabled)
         assertEquals(9, snapshot.keyboardEnhancementFlags)
-        assertEquals(0, snapshot.copy(mouseFlags = 20).keyboardEnhancementFlags)
+        assertEquals(0, snapshot.copy(mouseFlags = 20 or (1 shl 14)).keyboardEnhancementFlags)
+        assertEquals(9 or MODIFY_OTHER_KEYS_2, snapshot.copy(mouseFlags = snapshot.mouseFlags or (1 shl 15)).keyboardEnhancementFlags)
     }
 }

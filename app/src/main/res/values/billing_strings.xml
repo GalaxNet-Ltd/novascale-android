@@ -16,7 +16,7 @@
     <string name="pro_herdr_detail">Start remote visits throughout the day.</string>
     <string name="pro_tailnets_limit">The free plan includes one saved tailnet.</string>
     <string name="pro_groups_limit">The free plan includes three custom host groups.</string>
-    <string name="pro_herdr_limit">The free plan includes three Herdr visits each day. Existing visits can continue.</string>
+    <string name="pro_herdr_limit">The free plan includes three daily visits shared by Herdr Remote and Herdr Core. Existing visits can continue.</string>
     <string name="pro_buy_price">Buy Pro — %1$s</string>
     <string name="pro_buy">Buy Pro</string>
     <string name="pro_later">Later</string>
@@ -32,7 +32,7 @@
     <string name="pro_retry">Try again</string>
     <string name="pro_privacy">Privacy</string>
     <string name="pro_terms">Terms</string>
-    <string name="pro_herdr_remaining">%1$d free Herdr visits available · %2$d reserved. A visit counts after 30 seconds of connected use; short visits accumulate.</string>
+    <string name="pro_herdr_remaining">Herdr Remote and Core share %1$d remaining free visits · %2$d reserved. A visit counts after 30 seconds of connected foreground use. Short visits accumulate.</string>
     <string name="pro_herdr_reset">New visits reset on %1$s at local midnight. Existing visits can continue.</string>
     <string name="pro_replace_tailnet">Replace active tailnet</string>
     <string name="pro_replace_tailnet_description">Replace this saved network with a fresh identity. Its local tools will close and its saved login, SSH credentials and host trust will be removed after replacement succeeds. Cancel to keep the current network.</string>

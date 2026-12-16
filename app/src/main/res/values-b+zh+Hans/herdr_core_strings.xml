@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 NovaScale contributors. SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="herdr_core_title">Herdr Core</string>
+    <string name="herdr_core_more">更多</string>
+    <string name="herdr_core_new_on">在 %1$s 上新建终端</string>
+    <string name="herdr_core_subtitle">远程终端</string>
+    <string name="herdr_core_choose">Herdr Core 终端</string>
+    <string name="herdr_core_empty">默认会话中没有运行中的终端。</string>
+    <string name="herdr_core_new">新建终端</string>
+    <string name="herdr_core_confirm">要在 %1$s 上启动 shell 吗？分离后，shell 会继续运行。</string>
+    <string name="herdr_core_create">创建</string>
+    <string name="herdr_core_executable">Herdr Core 可执行文件</string>
+    <string name="herdr_core_executable_help">留空可自动查找 hc，也可以输入它在主机上的完整路径。</string>
+    <string name="herdr_core_invalid_executable">请输入不含换行符的 hc 绝对路径。</string>
+    <string name="herdr_core_target_missing">此 Herdr Core 服务器上的原终端已不可用。请选择终端以继续。</string>
+    <string name="herdr_core_create_unknown">服务器未确认创建结果。再次创建前，请先检查终端列表。</string>
+    <string name="herdr_core_timeout">Herdr Core 响应超时。请检查连接后重试。</string>
+    <string name="herdr_core_invalid_inventory">无法读取 Herdr Core 终端列表。请检查服务器版本并刷新。</string>
+    <string name="herdr_core_terminals">终端</string>
+    <string name="herdr_core_inbox">收件箱</string>
+    <string name="herdr_core_inbox_empty">暂无代理活动。</string>
+    <string name="herdr_core_spaces">空间</string>
+    <string name="herdr_core_spaces_empty">此服务器没有空间。</string>
+    <string name="herdr_core_machines">计算机</string>
+    <string name="herdr_core_machines_empty">没有已注册的计算机。</string>
+    <string name="herdr_core_pinned">已置顶</string>
+    <string name="herdr_core_pins_empty">将终端置顶后会显示在这里。</string>
+    <string name="herdr_core_new_in">在 %1$s 中新建终端</string>
+    <string name="herdr_core_connecting">正在连接</string>
+    <string name="herdr_core_needs_login">需要登录</string>
+    <string name="herdr_core_offline">无法连接</string>
+    <string name="herdr_core_failed">失败</string>
+    <string name="herdr_core_pin">置顶 %1$s</string>
+    <string name="herdr_core_unpin">取消置顶 %1$s</string>
+    <string name="herdr_core_pin_error">无法更新置顶终端。请重试。</string>
+    <string name="herdr_core_space_destination">所在空间为 %1$s</string>
+    <string name="herdr_core_name">名称（可选）</string>
+    <string name="herdr_core_directory">工作目录（可选）</string>
+    <string name="herdr_core_creation_help">名称最多可包含 32 个小写英文字母、数字、英文句点、连字符或下划线。目录必须为绝对路径。</string>
+    <string name="herdr_core_switch">切换终端</string>
+    <string name="herdr_core_upload">上传文件</string>
+    <string name="herdr_core_uploading">正在上传文件…</string>
+    <string name="herdr_core_uploaded">文件已上传</string>
+    <string name="herdr_core_upload_cancel">取消上传</string>
+    <string name="herdr_core_upload_stale">终端已切换。要上传到当前终端，请重新选择文件。</string>
+    <string name="herdr_core_upload_failed">无法上传此文件。请检查文件并重试。</string>
+    <string name="herdr_core_upload_unknown">服务器未确认上传结果。请先检查目标目录再重试。</string>
+    <string name="herdr_core_upload_size">请选择不超过 8 MiB 的文件。</string>
+</resources>

@@ -39,5 +39,6 @@ gomobile bind \
     go list -m tailscale.com golang.org/x/mobile
     echo 'targets=android/arm64,android/amd64 androidapi=28 tags=ts_omit_cachenetmap'
     echo 'linkmode=external max-page-size=16384 trimpath=true'
-    sha256sum go.mod go.sum "$output"
+    sha256sum go.mod go.sum
+    (cd "$(dirname "$output")" && sha256sum "$(basename "$output")")
 } | tee "${output}.buildinfo.txt"

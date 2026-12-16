@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shell_startup">SSH 終端機工作階段</string>
+    <string name="shell_startup_help">開啟分頁時選擇遠端工作階段。中斷連結後，會在同一分頁中回到 Shell。</string>
+    <string name="shell_detect">偵測 %1$s 工作階段</string>
+    <string name="shell_herdr_tui">Herdr TUI</string>
+    <string name="shell_path">%1$s 執行檔</string>
+    <string name="shell_path_hint">留空以自動尋找。</string>
+    <string name="shell_path_invalid">請輸入主機上的絕對路徑，或留空。</string>
+    <string name="shell_opening">正在開啟工作階段…</string>
+    <string name="shell_choose">選擇 SSH 工作階段</string>
+    <string name="shell_plain">一般 Shell</string>
+    <string name="shell_new_action">新增工作階段</string>
+    <string name="shell_attach">使用 %1$s 連線</string>
+    <string name="shell_new">新增 %1$s 工作階段</string>
+    <string name="shell_provider_sessions">%1$s 工作階段</string>
+    <string name="shell_provider_count">%1$s (%2$d)</string>
+    <string name="shell_empty">沒有執行中的 %1$s 工作階段。</string>
+    <string name="shell_unavailable">沒有可用的工作階段工具。</string>
+    <string name="shell_invalid">請選擇其他工作階段名稱。</string>
+    <string name="shell_duplicate">此工作階段名稱已被使用。</string>
+    <string name="shell_missing">先前的工作階段無法使用。請選擇其他工作階段或開啟一般 Shell。</string>
+    <string name="shell_create_failed">無法確認是否已建立。請先檢查遠端工作階段，再重試。</string>
+    <string name="shell_attach_failed">無法連線。請選擇其他工作階段或開啟一般 Shell。</string>
+    <string name="shell_tmux_name_hint">最多 256 位元組。請勿使用英文句點、冒號或反斜線。</string>
+    <string name="shell_herdr_name_hint">最多 64 個字元，可使用英文字母、數字、英文句點、連字號或底線。</string>
+</resources>

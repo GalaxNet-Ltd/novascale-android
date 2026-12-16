@@ -27,7 +27,7 @@ import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicReference
 
 internal object HerdrControlUiChecks {
-    fun run(test: Instrumentation, activity: ProxyTestActivity) {
+    fun run(test: Instrumentation, activity: ProxyTestActivity) = test.uiAutomation.withInteractiveWindows {
         fun find(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
             fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
                 node ?: return null
@@ -36,7 +36,7 @@ internal object HerdrControlUiChecks {
                 for (i in 0 until node.childCount) visit(node.getChild(i))?.let { return it }
                 return null
             }
-            return visit(test.uiAutomation.rootInActiveWindow)
+            return visit(test.uiAutomation.focusedApplicationRoot())
         }
         fun label(text: String) = find { it.text?.toString() == text || it.contentDescription?.toString() == text }
         fun waitFor(text: String): AccessibilityNodeInfo {
@@ -105,15 +105,34 @@ internal object HerdrControlUiChecks {
         test.waitForIdleSync(); Thread.sleep(250)
         check(terminalTop.get() == beforeAction) { "Navigation completion moved/resized the terminal" }
         check(label("Hidden tab") == null)
+        val attention = text(R.string.herdr_agent_attention)
+        check(find {
+            val description = it.contentDescription?.toString().orEmpty()
+            description.contains(text(R.string.herdr_agents)) && description.contains(attention)
+        } != null) { "The agent menu did not announce a blocked agent" }
         screenshot("native-herdr-controls.png")
         click("Review")
         check(sent.get() == HerdrAction("tab.focus", "second"))
         click(text(R.string.herdr_actions)); click(text(R.string.herdr_agents))
         waitFor("Deployment review"); waitFor(text(R.string.herdr_agent_working) + " · Shell")
+        waitFor("$attention · Hidden tab")
         screenshot("native-herdr-agents.png")
         click("Deployment review")
         check(sent.get() == HerdrAction("pane.focus", "agent-b"))
-        click(text(R.string.herdr_workspaces)); click("Operations")
+        click(text(R.string.herdr_workspaces))
+        fun actionBounds(name: String): Rect {
+            val target = generateSequence(waitFor(name)) { it.parent }.first { it.isClickable }
+            return Rect().also(target::getBoundsInScreen)
+        }
+        waitFor("Operations")
+        test.uiAutomation.waitForIdle(240, 5_000)
+        val lastRow = actionBounds("Operations")
+        val footer = actionBounds(text(R.string.herdr_workspace_new))
+        val density = activity.resources.displayMetrics.density
+        check((footer.top - lastRow.bottom) / density in 0f..8f && footer.height() >= (48 * density).toInt() - 1) {
+            "Workspace creation should remain directly below the last row"
+        }
+        click("Operations")
         check(sent.get() == HerdrAction("workspace.focus", "two"))
         click(text(R.string.herdr_workspaces)); click(text(R.string.herdr_workspace_new))
         check(sent.get() == HerdrAction("workspace.create", "one"))

@@ -32,6 +32,10 @@ internal object TerminalGestureChecks {
             view.onTouchEvent(e); e.recycle()
         }
         instrumentation.runOnMainSync {
+            // Keep the synthetic grid fixed for the drag after the first tap.
+            // A cold IME can otherwise resize it mid-gesture, which correctly
+            // cancels the hold before the fixture sends its motion events.
+            activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
             view = NovaTerminalView(activity)
             activity.setContentView(view)
             view.layout(0, 0, 800, 600)

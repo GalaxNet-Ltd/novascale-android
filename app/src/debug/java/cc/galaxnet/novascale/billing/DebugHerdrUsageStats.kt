@@ -16,12 +16,12 @@ import java.time.format.FormatStyle
 
 /** Read-only aggregates from the admission ledger; no host/session identifiers or telemetry. */
 @Composable
-internal fun DebugHerdrUsageStats(usage: HerdrUsageManager, unlimited: Boolean) {
+internal fun DebugHerdrUsageStats(usage: HerdrUsageManager, unlimited: Boolean, title: Int = R.string.herdr_debug_title) {
     val state by usage.state.collectAsStateWithLifecycle()
     val locale = LocalConfiguration.current.locales[0]
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.herdr_debug_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(if (unlimited) R.string.herdr_debug_unlimited else R.string.herdr_debug_free),
                 style = MaterialTheme.typography.bodySmall)
             if (state.storageError) {
@@ -36,7 +36,7 @@ internal fun DebugHerdrUsageStats(usage: HerdrUsageManager, unlimited: Boolean) 
                     LocalDate.ofEpochDay(state.day).format(formatter) to LocalDate.ofEpochDay(state.day).plusDays(1).format(formatter)
                 }
                 Text(stringResource(R.string.herdr_debug_day, date.first, date.second), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.herdr_debug_counts, state.used, ProFeature.HERDR_VISITS.freeAllowance,
+                Text(stringResource(R.string.herdr_debug_counts, state.used, state.allowance,
                     state.reserved, state.remaining), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.herdr_debug_progress, state.partialMs / 1_000.0,
                     HerdrUsageManager.MEANINGFUL_MS / 1_000), style = MaterialTheme.typography.bodySmall)

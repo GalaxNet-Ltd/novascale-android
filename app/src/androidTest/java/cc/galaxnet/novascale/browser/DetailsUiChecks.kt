@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import cc.galaxnet.novascale.*
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.core.*
+import cc.galaxnet.novascale.tailnet.TailnetPingSample
+import cc.galaxnet.novascale.tailnet.TailnetPingUiState
 import cc.galaxnet.novascale.ui.NovaScaleTheme
 
 internal object DetailsUiChecks {
@@ -38,9 +40,15 @@ internal object DetailsUiChecks {
             }
             return visit(test.uiAutomation.rootInActiveWindow)
         }
-        Thread.sleep(800)
+        fun awaitLabel(label: String) {
+            val deadline = android.os.SystemClock.uptimeMillis() + 8_000
+            while (find(label) == null) {
+                check(android.os.SystemClock.uptimeMillis() < deadline) { "Missing label $label" }
+                Thread.sleep(100)
+            }
+        }
         for (label in listOf("dev-phone", "100.64.0.42", "fd7a:115c:a1e0::42", "owner@example.invalid")) {
-            check(find(label) != null) { "Missing identity: $label" }
+            awaitLabel(label)
         }
         test.uiAutomation.takeScreenshot()?.let { bitmap ->
             java.io.File(activity.cacheDir, "tailnet-details-check.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }; bitmap.recycle()
@@ -52,14 +60,46 @@ internal object DetailsUiChecks {
             val event = android.view.MotionEvent.obtain(now, android.os.SystemClock.uptimeMillis(), action, rect.exactCenterX(), rect.exactCenterY(), 0)
             test.sendPointerSync(event); event.recycle()
         }
-        Thread.sleep(500)
+        awaitLabel(activity.getString(R.string.connect_tailnet))
         check(loggedOut) { "Logout was not invoked" }
         check(find("owner@example.invalid") == null) { "Logged-out view kept stale identity" }
-        check(find(activity.getString(R.string.connect_tailnet)) != null) { "Logged-out view has no connect action" }
         test.runOnMainSync {
             activity.setContent { NovaScaleTheme(darkTheme = false) { Box(Modifier.fillMaxSize().safeDrawingPadding()) { VersionsScreen() } } }
         }
-        Thread.sleep(500)
-        check(find(BuildConfig.VERSION_NAME) != null && find(BuildConfig.TAILSCALE_VERSION) != null) { "Version details missing" }
+        awaitLabel(BuildConfig.VERSION_NAME)
+        awaitLabel(BuildConfig.TAILSCALE_VERSION)
+
+        val ip = "100.64.0.2"
+        val peer = TailnetPeer("test", "Desktop", null, listOf(ip), online = true, sshAvailable = false)
+        val ping = mutableStateOf(TailnetPingUiState())
+        test.runOnMainSync {
+            activity.setContent {
+                NovaScaleTheme(darkTheme = false) {
+                    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        TailnetPingContent(peer, ip, ping.value, onRetry = {})
+                    }
+                }
+            }
+        }
+        val cases = listOf(
+            TailnetWireGuardHandshake.HYBRID_POST_QUANTUM to R.string.ping_handshake_hybrid,
+            TailnetWireGuardHandshake.CLASSIC to R.string.ping_handshake_classic,
+            null to R.string.ping_handshake_unknown,
+        )
+        cases.forEachIndexed { index, (handshake, label) ->
+            val sample = TailnetPingSample(index + 1, TailnetPingResult(
+                ip, 12.5, null, TailnetConnectionPath.DERP_RELAY, relayRegion = "FRA",
+                wireGuardHandshake = handshake,
+            ))
+            test.runOnMainSync {
+                ping.value = ping.value.copy(samples = ping.value.samples + sample, currentRound = index + 1)
+            }
+            awaitLabel(activity.getString(label))
+            for ((_, candidate) in cases) {
+                check((find(activity.getString(candidate)) != null) == (candidate == label)) {
+                    "Incorrect handshake label after round ${index + 1}"
+                }
+            }
+        }
     }
 }

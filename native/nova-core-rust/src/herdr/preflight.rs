@@ -298,6 +298,29 @@ impl<'a> Scan<'a> {
         }
         Ok(())
     }
+    fn notification(&mut self) -> Result<(), &'static str> {
+        if self.val::<u32>()? > 3 {
+            return Err("invalid notification kind");
+        }
+        self.text()?; // title
+        if self.option()? {
+            self.text()?; // body
+        }
+        if self.option()? && self.val::<u32>()? > 1 {
+            return Err("invalid notification sound");
+        }
+        // Agent, workspace, tab, pane. All strings are borrowed and charged
+        // before bincode can create the corresponding owned fields.
+        for _ in 0..4 {
+            if self.option()? {
+                self.text()?;
+            }
+        }
+        if self.option()? && self.val::<u32>()? > 3 {
+            return Err("invalid notification position");
+        }
+        Ok(())
+    }
     fn scan(mut self) -> Result<usize, &'static str> {
         match self.val::<u32>()? {
             3 => {
@@ -312,6 +335,7 @@ impl<'a> Scan<'a> {
                 self.val::<u16>()?;
             } // TerminalBell
             13 => self.surface()?,
+            14 => self.notification()?,
             15 => {
                 self.text()?;
             } // ClientShellError
@@ -408,9 +432,9 @@ pub(super) fn disposition(payload: &[u8]) -> Result<bool, &'static str> {
     let (tag, _): (u32, usize) = bincode::decode_from_slice(payload, bincode::config::standard())
         .map_err(|_| "invalid frame tag")?;
     match tag {
-        3 | 5 | 9 | 13 | 15 | 18 | 19 | 20 => Ok(true),
+        3 | 5 | 9 | 13 | 14 | 15 | 18 | 19 | 20 => Ok(true),
         0 | 12 => Err("incompatible Herdr endpoint"),
-        1 | 2 | 4 | 6 | 7 | 8 | 10 | 11 | 14 | 16 | 17 => Ok(false),
+        1 | 2 | 4 | 6 | 7 | 8 | 10 | 11 | 16 | 17 => Ok(false),
         _ => Err("unknown Herdr frame tag"),
     }
 }

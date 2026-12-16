@@ -1,0 +1,13 @@
+<resources>
+    <string name="desktop_key_escape">Escape</string>
+    <string name="desktop_key_tab">Tab</string>
+    <string name="desktop_key_control">Control</string>
+    <string name="desktop_key_alt">Alt</string>
+    <string name="desktop_key_option">Option</string>
+    <string name="desktop_key_windows">Windows</string>
+    <string name="desktop_key_command">Command</string>
+    <string name="desktop_key_super">Super</string>
+    <string name="desktop_key_delete">Delete</string>
+    <string name="desktop_key_enter">Enter</string>
+    <string name="desktop_key_alone">Press %1$s by itself</string>
+</resources>

@@ -8,7 +8,6 @@ package cc.galaxnet.novascale.remote
 import android.os.ParcelFileDescriptor
 import cc.galaxnet.novascale.core.TailnetBackend
 import cc.galaxnet.novascale.core.TailnetDestination
-import cc.galaxnet.novascale.nativecore.NativeSession
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.coroutines.resumeWithException
@@ -28,12 +27,12 @@ private const val DIRECT_CONNECT_TIMEOUT_MS = 15_000
  * Runs connection setup off the UI thread, adopting one connected FD in Rust.
  * The caller owns the resulting session; cancellation before delivery closes it.
  */
-internal suspend fun startRemoteSession(
+internal suspend fun <T : AutoCloseable> startRemoteSession(
     config: RemoteConnectionConfig,
     tailnet: TailnetBackend,
-    start: (Int) -> NativeSession,
-): NativeSession {
-    var created: NativeSession? = null
+    start: (Int) -> T,
+): T {
+    var created: T? = null
     val callerJob = currentCoroutineContext()[Job]
     try {
         val descriptor = when (config.transport) {

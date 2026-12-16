@@ -5,6 +5,7 @@
 
 use crate::model::{API_VERSION, Authentication, Command, CoreEvent, StartRequest};
 use crate::sftp::run_sftp;
+use crate::shell_health::ShellHealth;
 use crate::terminal::TerminalState;
 use base64::Engine;
 use russh::client;
@@ -68,6 +69,8 @@ pub enum SessionError {
     HerdrCompatibility,
     #[error("invalid Herdr protocol")]
     HerdrProtocol,
+    #[error("Herdr Core response timed out")]
+    HerdrCoreTimeout,
     #[error("Herdr protocol failure: {0}")]
     HerdrProtocolDetail(&'static str),
     #[error("session channel failed")]
@@ -124,6 +127,15 @@ enum HerdrCommand {
     HerdrAttach {
         session_name: String,
     },
+    HerdrCoreAttach(crate::herdr_core::Attach),
+    HerdrCoreCreate(crate::herdr_core::Creation),
+    #[serde(rename_all = "camelCase")]
+    HerdrCoreUploadCancel {
+        request_id: u64,
+    },
+    TerminalScroll {
+        rows: i32,
+    },
 }
 
 fn parse_herdr_command(json: &str) -> Option<Command> {
@@ -132,6 +144,18 @@ fn parse_herdr_command(json: &str) -> Option<Command> {
     }
     match serde_json::from_str::<HerdrCommand>(json).ok()? {
         HerdrCommand::HerdrResume => Some(Command::HerdrResume),
+        HerdrCommand::HerdrCoreAttach(target) if target.valid() => {
+            Some(Command::HerdrCoreAttach(target))
+        }
+        HerdrCommand::HerdrCoreCreate(request) if request.valid() => {
+            Some(Command::HerdrCoreCreate(request))
+        }
+        HerdrCommand::HerdrCoreUploadCancel { request_id } if request_id > 0 => {
+            Some(Command::HerdrCoreUploadCancel { request_id })
+        }
+        HerdrCommand::TerminalScroll { rows } if (-10_000..=10_000).contains(&rows) => {
+            Some(Command::TerminalScroll { rows })
+        }
         HerdrCommand::HerdrProbe { nonce } if !nonce.is_empty() && nonce.len() <= 128 => {
             Some(Command::HerdrProbe { nonce })
         }
@@ -159,6 +183,7 @@ fn parse_herdr_command(json: &str) -> Option<Command> {
         } if base64.len() <= (256usize * 1024).div_ceil(3) * 4 && herdr_target_epoch != 0 => {
             Some(Command::Input {
                 base64,
+                shell_epoch: 0,
                 herdr_target_epoch: Some(herdr_target_epoch),
             })
         }
@@ -252,10 +277,17 @@ enum EventReceiver {
     Herdr(Arc<HerdrEventQueue>),
 }
 
+fn is_status(kind: &str) -> bool {
+    matches!(kind, "herdr_core_status" | "herdr_tui_status")
+}
+
 fn is_transient(kind: &str) -> bool {
+    if is_status(kind) {
+        return true;
+    }
     matches!(
         kind,
-        "snapshot_changed" | "herdr_projection" | "clipboard_write"
+        "snapshot_changed" | "herdr_projection" | "herdr_core_inventory" | "clipboard_write"
     )
 }
 impl HerdrEventQueue {
@@ -267,18 +299,49 @@ impl HerdrEventQueue {
         if state.overflowed && (is_transient(kind) || kind == "error") {
             return;
         }
-        // These two events represent replaceable state, not an ordered stream.
-        if matches!(kind, "snapshot_changed" | "herdr_projection") {
-            if let Some(index) = state.queue.iter().position(|event| event.kind == kind) {
-                let old = state.queue.remove(index).expect("event exists");
-                state.bytes -= old.json.capacity();
+        // Do not coalesce ordered program transitions. A burst may discard
+        // notifications, but must never evict a control event or end the SSH session.
+        if is_status(kind)
+            && (state.queue.iter().filter(|e| is_status(&e.kind)).count() >= 8
+                || state.queue.len() >= HERDR_EVENT_LIMIT - HERDR_CONTROL_RESERVE - 3
+                || state.bytes.saturating_add(json.capacity())
+                    > HERDR_EVENT_BYTES - HERDR_ERROR_RESERVE_BYTES)
+        {
+            return;
+        }
+        // Keep the latest published state for slow pollers. Preserve the
+        // inventory position, before the statuses and viewer it identifies.
+        let mut position = None;
+        if matches!(
+            kind,
+            "snapshot_changed" | "herdr_projection" | "herdr_core_inventory"
+        ) && let Some(index) = state.queue.iter().position(|event| event.kind == kind)
+        {
+            let old = state.queue.remove(index).expect("event exists");
+            state.bytes -= old.json.capacity();
+            if matches!(kind, "herdr_core_inventory" | "herdr_projection") {
+                position = Some(index);
             }
         }
-        let is_over_limit = state.bytes.saturating_add(json.capacity())
-            > HERDR_EVENT_BYTES - HERDR_ERROR_RESERVE_BYTES
-            || (state.queue.len() >= HERDR_EVENT_LIMIT - HERDR_CONTROL_RESERVE
-                && is_transient(kind))
-            || state.queue.len() >= HERDR_EVENT_LIMIT;
+        let over_limit = |buffer: &HerdrEventState| {
+            buffer.bytes.saturating_add(json.capacity())
+                > HERDR_EVENT_BYTES - HERDR_ERROR_RESERVE_BYTES
+                || (buffer.queue.len() >= HERDR_EVENT_LIMIT - HERDR_CONTROL_RESERVE
+                    && is_transient(kind))
+                || buffer.queue.len() >= HERDR_EVENT_LIMIT
+        };
+        while over_limit(&state)
+            && let Some(index) = state.queue.iter().position(|e| is_status(&e.kind))
+        {
+            let old = state.queue.remove(index).expect("event exists");
+            state.bytes -= old.json.capacity();
+            if let Some(at) = &mut position
+                && index < *at
+            {
+                *at -= 1;
+            }
+        }
+        let is_over_limit = over_limit(&state);
         if is_over_limit && !state.overflowed {
             state.overflowed = true;
             state.queue.retain(|event| !is_transient(&event.kind));
@@ -305,11 +368,11 @@ impl HerdrEventQueue {
         // Control events remain observable even if transient traffic overflowed.
         // There are at most eight distinct control events in one attachment;
         // reserve exceeds that finite set. A repeated control is replaced.
-        if !is_transient(kind) {
-            if let Some(index) = state.queue.iter().position(|event| event.kind == kind) {
-                let old = state.queue.remove(index).expect("event exists");
-                state.bytes -= old.json.capacity();
-            }
+        if !is_transient(kind)
+            && let Some(index) = state.queue.iter().position(|event| event.kind == kind)
+        {
+            let old = state.queue.remove(index).expect("event exists");
+            state.bytes -= old.json.capacity();
         }
         if (!state.overflowed || !is_transient(kind))
             && state.queue.len() < HERDR_EVENT_LIMIT
@@ -317,10 +380,14 @@ impl HerdrEventQueue {
                 <= HERDR_EVENT_BYTES - HERDR_ERROR_RESERVE_BYTES
         {
             state.bytes += json.capacity();
-            state.queue.push_back(QueuedEvent {
-                kind: kind.into(),
-                json,
-            });
+            let at = position.unwrap_or(state.queue.len()).min(state.queue.len());
+            state.queue.insert(
+                at,
+                QueuedEvent {
+                    kind: kind.into(),
+                    json,
+                },
+            );
         } else if !state.overflowed {
             // An oversized control event cannot be delivered safely.
             state.overflowed = true;
@@ -379,7 +446,9 @@ impl Drop for EventSender {
 }
 
 pub struct SessionEntry {
+    pub(crate) shell_health: Arc<ShellHealth>,
     events: EventReceiver,
+    search_events: std::sync::Weak<EventSender>,
     commands: mpsc::Sender<Command>,
     terminal: Arc<Mutex<TerminalState>>,
     displayed_target_epoch: Arc<AtomicU64>,
@@ -387,11 +456,17 @@ pub struct SessionEntry {
     // Shared with the native task. A session close cannot free its logical
     // admission while an in-flight task or snapshot still owns resources.
     _herdr_permit: Option<Arc<crate::herdr_budget::Permit>>,
+    is_core: bool,
+    tui_upload_pending: AtomicBool,
     herdr_command_active: AtomicBool,
     herdr_snapshot_active: AtomicBool,
 }
 
 impl SessionEntry {
+    pub(crate) fn probe_shell(&self, sequence: u64) -> Option<bool> {
+        self.shell_health.check(sequence, &self.cancel)
+    }
+
     pub fn poll_event(&self, timeout_ms: u64) -> String {
         let wait = Duration::from_millis(timeout_ms.min(30_000));
         match &self.events {
@@ -433,6 +508,26 @@ impl SessionEntry {
         parse_herdr_command(json).is_some_and(|command| self.commands.try_send(command).is_ok())
     }
 
+    pub(crate) fn send_herdr_upload(&self, json: &str, fd: OwnedFd) -> bool {
+        if !self.is_core || self.cancel.is_cancelled() {
+            return false;
+        }
+        let Some(metadata) = crate::herdr_core::Upload::parse(json) else {
+            return false;
+        };
+        metadata.epoch == self.displayed_target_epoch.load(Ordering::Acquire)
+            && self
+                .commands
+                .try_send(Command::HerdrCoreUpload { metadata, fd })
+                .is_ok()
+    }
+
+    pub(crate) fn send_tui_upload(&self, fd: OwnedFd) -> bool {
+        !self.cancel.is_cancelled()
+            && self.tui_upload_pending.swap(false, Ordering::AcqRel)
+            && self.commands.try_send(Command::HerdrTuiUpload(fd)).is_ok()
+    }
+
     pub(crate) fn begin_herdr_snapshot(&self) -> Option<HerdrSnapshotGuard<'_>> {
         if !self.is_herdr() {
             return None;
@@ -441,6 +536,32 @@ impl SessionEntry {
             .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
             .ok()
             .map(|_| HerdrSnapshotGuard(&self.herdr_snapshot_active))
+    }
+
+    pub(crate) fn find_text(&self, epoch: u64, owner: u64, query: &str, direction: i32) -> Vec<u8> {
+        let (revision, packet) = {
+            let Ok(mut terminal) = self.terminal.lock() else {
+                return Vec::new();
+            };
+            if !query.is_empty()
+                && (self.cancel.is_cancelled()
+                    || epoch != self.displayed_target_epoch.load(Ordering::Acquire)
+                    || (self.is_herdr() && epoch == 0))
+            {
+                return Vec::new();
+            }
+            terminal.find_text(owner, query, direction)
+        };
+        // Navigate via the normal frame pipeline. A weak sender lets the event
+        // stream close as soon as its session task exits, even with a Find bar open.
+        if revision != 0
+            && let Some(sender) = self.search_events.upgrade()
+        {
+            let mut event = CoreEvent::named("snapshot_changed");
+            event.revision = Some(revision);
+            emit(&sender, event);
+        }
+        packet
     }
 
     pub fn snapshot_bytes(&self, image_revision: u64) -> Vec<u8> {
@@ -509,6 +630,9 @@ impl SessionManager {
         let request: StartRequest =
             serde_json::from_str(request_json).map_err(|_| StartError::InvalidRequest)?;
         request.validate().map_err(|_| StartError::InvalidRequest)?;
+        if request.herdr_tui_upload.is_some() && !matches!(kind, SessionKind::Sftp) {
+            return Err(StartError::InvalidRequest);
+        }
 
         let native_runtime = runtime().map_err(|_| StartError::RuntimeUnavailable)?;
         let herdr_permit = if matches!(kind, SessionKind::Herdr) {
@@ -544,7 +668,12 @@ impl SessionManager {
                 64
             });
         let terminal = Arc::new(Mutex::new(if matches!(kind, SessionKind::Herdr) {
-            TerminalState::try_new_herdr(
+            let create = if request.herdr_core {
+                TerminalState::try_new_herdr_core
+            } else {
+                TerminalState::try_new_herdr
+            };
+            create(
                 request.columns,
                 request.rows,
                 request.terminal_theme.as_ref(),
@@ -558,13 +687,19 @@ impl SessionManager {
             )
         }));
         let displayed_target_epoch = Arc::new(AtomicU64::new(0));
+        let shell_health = Arc::new(ShellHealth::default());
+        let event_sender = Arc::new(event_sender);
         let entry = Arc::new(SessionEntry {
+            search_events: Arc::downgrade(&event_sender),
+            shell_health: shell_health.clone(),
             displayed_target_epoch: displayed_target_epoch.clone(),
             events: event_receiver,
             commands: command_sender,
             terminal: terminal.clone(),
             cancel: cancel.clone(),
             _herdr_permit: herdr_permit,
+            is_core: request.herdr_core && matches!(kind, SessionKind::Herdr),
+            tui_upload_pending: AtomicBool::new(request.herdr_tui_upload.is_some()),
             herdr_command_active: AtomicBool::new(false),
             herdr_snapshot_active: AtomicBool::new(false),
         });
@@ -580,12 +715,34 @@ impl SessionManager {
             let _herdr_permit = task_permit;
             let result = match kind {
                 SessionKind::Shell => {
-                    run_shell(
+                    let shell = run_shell(
+                        shell_health,
+                        displayed_target_epoch,
                         fd,
                         request,
-                        event_sender.clone(),
+                        event_sender.as_ref().clone(),
                         command_receiver,
                         terminal,
+                        cancel.clone(),
+                    );
+                    tokio::pin!(shell);
+                    tokio::select! {
+                        result = &mut shell => result,
+                        _ = cancel.cancelled() => {
+                            // Allow graceful EOF/disconnect, but a stalled write or a
+                            // closed SSH window must not retain the retired shell.
+                            timeout(Duration::from_millis(500), shell).await.unwrap_or(Ok(()))
+                        }
+                    }
+                }
+                SessionKind::Herdr if request.herdr_core => {
+                    crate::herdr_core::run(
+                        fd,
+                        request,
+                        event_sender.as_ref().clone(),
+                        command_receiver,
+                        terminal,
+                        displayed_target_epoch,
                         cancel,
                     )
                     .await
@@ -594,7 +751,7 @@ impl SessionManager {
                     crate::herdr_transport::run_herdr(
                         fd,
                         request,
-                        event_sender.clone(),
+                        event_sender.as_ref().clone(),
                         command_receiver,
                         terminal,
                         displayed_target_epoch,
@@ -603,7 +760,14 @@ impl SessionManager {
                     .await
                 }
                 SessionKind::Sftp => {
-                    run_sftp(fd, request, event_sender.clone(), command_receiver, cancel).await
+                    run_sftp(
+                        fd,
+                        request,
+                        event_sender.as_ref().clone(),
+                        command_receiver,
+                        cancel,
+                    )
+                    .await
                 }
             };
             if let Err(error) = result {
@@ -637,7 +801,7 @@ pub fn manager() -> &'static SessionManager {
     MANAGER.get_or_init(SessionManager::new)
 }
 
-fn runtime() -> Result<&'static Runtime, ()> {
+pub(crate) fn runtime() -> Result<&'static Runtime, ()> {
     static RUNTIME: OnceLock<Result<Runtime, ()>> = OnceLock::new();
     RUNTIME
         .get_or_init(|| {
@@ -763,7 +927,10 @@ pub async fn connect_authenticated(
     Ok(session)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_shell(
+    shell_health: Arc<ShellHealth>,
+    displayed_target_epoch: Arc<AtomicU64>,
     fd: OwnedFd,
     mut request: StartRequest,
     events: EventSender,
@@ -771,28 +938,46 @@ async fn run_shell(
     terminal: Arc<Mutex<TerminalState>>,
     cancel: CancellationToken,
 ) -> Result<(), SessionError> {
-    let session = connect_authenticated(fd, &mut request, &events).await?;
-    let mut channel = session
-        .channel_open_session()
-        .await
-        .map_err(|_| SessionError::Channel)?;
-    channel
-        .request_pty(
-            true,
-            &request.terminal,
-            request.columns,
-            request.rows,
-            0,
-            0,
-            &[],
-        )
-        .await
-        .map_err(|_| SessionError::Channel)?;
-    channel
-        .request_shell(true)
-        .await
-        .map_err(|_| SessionError::Channel)?;
-    emit(&events, CoreEvent::named("ready"));
+    let mut session = tokio::select! {
+        _ = cancel.cancelled() => return Ok(()),
+        result = connect_authenticated(fd, &mut request, &events) => result?,
+    };
+    let crate::shell_sessions::Opened {
+        mut channel,
+        target,
+        mut observer,
+    } = tokio::select! {
+        _ = cancel.cancelled() => return Ok(()),
+        result = crate::shell_sessions::start(
+            &mut session, &mut request, &terminal, &mut commands, &events, &cancel,
+        ) => result?,
+    };
+    let session = Arc::new(session);
+    let mut attachment = target.as_ref().map(|_| shell_health.attach(&session));
+    let mut attached = target.is_some();
+    let mut programs = crate::program_status::Records::new(attached);
+    terminal
+        .lock()
+        .expect("terminal state poisoned")
+        .watch_programs();
+    let mut shell_epoch = 0;
+    let payload = target.map(|target| serde_json::json!(target));
+    let mut ready = CoreEvent::named("ready");
+    ready.payload = payload.as_ref();
+    emit(&events, ready);
+    observer.start(&session, false);
+
+    let notify = |reasons: &[&str], titles: &[Option<String>], epoch| {
+        let payload = serde_json::json!({"reasons":reasons, "titles":titles, "shellEpoch":epoch});
+        let mut event = CoreEvent::named("program_alert");
+        event.payload = Some(&payload);
+        emit(&events, event);
+    };
+    let metadata = |payload: serde_json::Value| {
+        let mut event = CoreEvent::named("terminal_metadata");
+        event.payload = Some(&payload);
+        emit(&events, event);
+    };
 
     let mut exit_status = None;
     loop {
@@ -802,6 +987,12 @@ async fn run_shell(
             .render_hold_remaining_ms();
         tokio::select! {
             _ = cancel.cancelled() => break,
+            _ = programs.metadata.ready() => metadata(programs.metadata.publish(shell_epoch)),
+            reason = observer.next() => {
+                if programs.admit_herdr(reason) {
+                    notify(&[reason], &[None], shell_epoch);
+                }
+            }
             _ = crate::terminal::wait_for_render_hold(hold) => {
                 if let Some(revision) = terminal.lock().expect("terminal state poisoned").tick_render_hold() {
                     let mut event = CoreEvent::named("snapshot_changed");
@@ -810,7 +1001,7 @@ async fn run_shell(
                 }
             },
             Some(command) = commands.recv() => match command {
-                Command::Input { base64, .. } => {
+                Command::Input { base64, shell_epoch: epoch, .. } if epoch == shell_epoch => {
                     let Ok(data) = base64::engine::general_purpose::STANDARD.decode(base64) else {
                         continue;
                     };
@@ -829,6 +1020,8 @@ async fn run_shell(
                 }
                 Command::Resize { columns, rows, cell_width, cell_height }
                     if (20..=500).contains(&columns) && (5..=300).contains(&rows) => {
+                        request.columns = columns;
+                        request.rows = rows;
                         let (revision, replies) = {
                             let mut terminal = terminal.lock().expect("terminal state poisoned");
                             let revision = terminal.resize_with_metrics(columns, rows, cell_width.clamp(1, 512), cell_height.clamp(1, 512));
@@ -845,6 +1038,12 @@ async fn run_shell(
                             channel.data(&replies[..]).await.map_err(|_| SessionError::Channel)?;
                         }
                     }
+                Command::ShellFocus { focused, shell_epoch: epoch } if epoch == shell_epoch => {
+                    let replies = terminal.lock().expect("terminal state poisoned").shell_focus(focused);
+                    if !replies.is_empty() {
+                        channel.data(&replies[..]).await.map_err(|_| SessionError::Channel)?;
+                    }
+                }
                 Command::TerminalScroll { rows } if rows != 0 => {
                     let revision = terminal
                         .lock()
@@ -876,11 +1075,12 @@ async fn run_shell(
             },
             message = channel.wait() => match message {
                 Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
-                    let (revision, replies, clipboard) = {
+                    observer.start(&session, true);
+                    let (revision, replies, clipboard, alerts) = {
                         let mut terminal = terminal.lock().expect("terminal state poisoned");
                         let revision = terminal.feed(&data);
                         let replies = terminal.drain_pty_writes();
-                        (revision, replies, terminal.take_clipboard())
+                        (revision, replies, terminal.take_clipboard(), programs.drain(&mut terminal))
                     };
                     if !replies.is_empty() {
                         channel.data(&replies[..]).await.map_err(|_| SessionError::Channel)?;
@@ -891,9 +1091,41 @@ async fn run_shell(
                         event.payload = Some(&payload);
                         emit(&events, event);
                     }
+                    if !alerts.reasons.is_empty() {
+                        notify(&alerts.reasons, &alerts.titles, shell_epoch);
+                    }
                     let mut event = CoreEvent::named("snapshot_changed");
                     event.revision = Some(revision);
                     emit(&events, event);
+                }
+                // Only a confirmed client exit is a detach. On transport loss
+                // the tab retains its target for a later exact reattachment.
+                Some(ChannelMsg::ExitStatus { .. } | ChannelMsg::ExitSignal { .. }) if attached => {
+                    // Reject input still queued for the departed client, even
+                    // when its delivery races the new shell's ready event.
+                    drop(attachment.take());
+                    observer = Default::default();
+                    // Commit the detach before the plain PTY can fail to open.
+                    emit(&events, CoreEvent::named("shell_detached"));
+                    shell_epoch += 1;
+                    {
+                        let mut terminal = terminal.lock().expect("terminal state poisoned");
+                        displayed_target_epoch.store(shell_epoch, Ordering::Release);
+                        terminal.reset_shell_focus();
+                        terminal.watch_programs();
+                    }
+                    programs = crate::program_status::Records::new(false);
+                    let _ = channel.close().await;
+                    channel = tokio::select! {
+                        _ = cancel.cancelled() => break,
+                        result = crate::shell_sessions::open_pty(&session, &request, None) => result?,
+                    };
+                    attached = false;
+                    let payload = serde_json::json!({"tool":"plain","name":"","shellEpoch":shell_epoch});
+                    let mut ready = CoreEvent::named("ready");
+                    ready.payload = Some(&payload);
+                    emit(&events, ready);
+                    metadata(programs.metadata.publish(shell_epoch));
                 }
                 Some(ChannelMsg::ExitStatus { exit_status: status }) => {
                     exit_status = Some(status);
@@ -905,6 +1137,8 @@ async fn run_shell(
         }
     }
 
+    drop(observer);
+    drop(attachment);
     let _ = channel.eof().await;
     let _ = channel.close().await;
     let _ = session
@@ -924,6 +1158,7 @@ impl SessionError {
                 "authentication"
             }
             Self::Connection | Self::ConnectionTimeout | Self::InvalidStream => "network",
+            Self::HerdrCoreTimeout => "timeout",
             Self::Channel
             | Self::HerdrDiscovery
             | Self::HerdrCompatibility
@@ -947,6 +1182,7 @@ impl SessionError {
                 "Herdr endpoint is incompatible; check the installed and running server versions"
             }
             Self::HerdrProtocol => "The Herdr connection received invalid protocol data",
+            Self::HerdrCoreTimeout => "Herdr Core response timed out",
             Self::HerdrProtocolDetail(message) => message,
         }
     }
@@ -1093,6 +1329,28 @@ mod tests {
                 .contains("9999")
         );
         assert!(!queue.cancel.is_cancelled());
+    }
+
+    #[test]
+    fn ordered_agent_alerts_do_not_starve_inventory_or_control_events() {
+        for (projection, alert) in [
+            ("herdr_projection", "herdr_tui_status"),
+            ("herdr_core_inventory", "herdr_core_status"),
+        ] {
+            let (queue, _sender) = herdr_test_queue();
+            queue.push(projection, "initial".into());
+            for i in 0..500 {
+                queue.push(alert, i.to_string());
+            }
+            queue.push(projection, "latest".into());
+            queue.push("ready", "viewer".into());
+            assert_eq!(queue.poll(0), "latest");
+            for i in 0..8 {
+                assert_eq!(queue.poll(0), i.to_string());
+            }
+            assert_eq!(queue.poll(0), "viewer");
+            assert!(!queue.cancel.is_cancelled());
+        }
     }
 
     #[test]
@@ -1260,6 +1518,133 @@ mod tests {
     }
 
     #[test]
+    fn core_timeout_is_localizable_without_changing_tui_errors() {
+        assert_eq!(SessionError::HerdrCoreTimeout.category(), "timeout");
+        assert_eq!(SessionError::HerdrProtocol.category(), "protocol");
+    }
+
+    #[test]
+    fn core_commands_bind_the_persistent_core_and_local_address() {
+        let attach = r#"{"type":"herdr_core_attach","coreId":"core-a","terminalId":"t1b"}"#;
+        assert!(matches!(
+            parse_herdr_command(attach),
+            Some(Command::HerdrCoreAttach(a)) if a.core_id == "core-a" && a.terminal_id == "t1b" && a.epoch == 0
+        ));
+        assert!(matches!(
+            parse_herdr_command(r#"{"type":"herdr_core_create","coreId":"core-a"}"#),
+            Some(Command::HerdrCoreCreate(c)) if c.core_id == "core-a" && c.epoch == 0
+        ));
+        for invalid in ["t0", "alias/t1", "t1.", "1", "t123456789"] {
+            assert!(parse_herdr_command(&attach.replace("t1b", invalid)).is_none());
+        }
+        assert!(parse_herdr_command(&attach.replace("core-a", "")).is_none());
+        assert!(parse_herdr_command(&attach.replace("core-a", &"x".repeat(257))).is_none());
+        assert!(parse_herdr_command(&attach.replace("attach", "create")).is_none());
+    }
+
+    #[test]
+    fn core_creation_and_registered_machines_have_an_explicit_allowlist() {
+        let remote = serde_json::json!({"type":"herdr_core_attach","coreId":"a","terminalId":"box/t1","machineCoreId":"b","epoch":3});
+        assert!(matches!(parse_herdr_command(&remote.to_string()),
+            Some(Command::HerdrCoreAttach(a)) if a.machine_core_id.as_deref()==Some("b") && a.epoch==3));
+        for (key, value) in [
+            ("terminalId", "t1"),
+            ("terminalId", "box/box/t2"),
+            ("machineCoreId", ""),
+            ("machineCoreId", "a"),
+            ("machineCoreId", "new/t2"),
+        ] {
+            let mut invalid = remote.clone();
+            invalid[key] = serde_json::json!(value);
+            assert!(parse_herdr_command(&invalid.to_string()).is_none());
+        }
+        let create = serde_json::json!({"type":"herdr_core_create","coreId":"c","name":"shell-a.3","cwd":"/a b","spaceId":"desk","epoch":7});
+        assert!(
+            matches!(parse_herdr_command(&create.to_string()),Some(Command::HerdrCoreCreate(c)) if c.epoch==7)
+        );
+        for (key, value) in [
+            ("name", "Upper"),
+            ("name", "a;exit"),
+            ("cwd", "~"),
+            ("cwd", "/a\nb"),
+            ("line", "echo"),
+            ("spaceId", ""),
+        ] {
+            let mut invalid = create.clone();
+            invalid[key] = serde_json::json!(value);
+            assert!(parse_herdr_command(&invalid.to_string()).is_none());
+        }
+        assert!(parse_herdr_command(r#"{"type":"herdr_core_upload","fd":9}"#).is_none());
+        assert!(
+            parse_herdr_command(r#"{"type":"herdr_core_upload_cancel","requestId":8}"#).is_some()
+        );
+        assert!(
+            parse_herdr_command(r#"{"type":"herdr_core_upload_cancel","requestId":0}"#).is_none()
+        );
+        assert!(parse_herdr_command(r#"{"type":"terminal_scroll","rows":-5}"#).is_some());
+    }
+
+    #[test]
+    fn tui_upload_fd_is_one_shot_and_closed_on_rejection_and_cancel() {
+        use std::os::unix::net::UnixStream;
+        let manager = SessionManager::new();
+        let request = r#"{"host":"fixture.invalid","username":"test","authentication":{"type":"none"},
+            "expectedHostKey":"SHA256:fixture","herdrTuiUpload":{"name":"sample.txt","size":12}}"#;
+        let (wrong, _peer) = UnixStream::pair().unwrap();
+        assert!(matches!(
+            manager.start(wrong.into(), request, SessionKind::Shell),
+            Err(StartError::InvalidRequest)
+        ));
+        let (stream, _server) = UnixStream::pair().unwrap();
+        let id = manager
+            .start(stream.into(), request, SessionKind::Sftp)
+            .unwrap();
+        let entry = manager.get(id).unwrap();
+        let (first, mut queued) = UnixStream::pair().unwrap();
+        let (second, mut rejected) = UnixStream::pair().unwrap();
+        assert!(entry.send_tui_upload(first.into()));
+        assert!(!entry.send_tui_upload(second.into()));
+        manager.release(id);
+        for peer in [&mut queued, &mut rejected] {
+            peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            assert_eq!(peer.read(&mut [0; 1]).unwrap(), 0);
+        }
+    }
+
+    #[test]
+    fn rejected_core_upload_consumes_its_descriptor_every_time() {
+        let (queue, _sender) = herdr_test_queue();
+        let (commands, _receiver) = mpsc::channel(1);
+        let entry = SessionEntry {
+            shell_health: Arc::default(),
+            cancel: queue.cancel.clone(),
+            events: EventReceiver::Herdr(queue),
+            commands,
+            terminal: Arc::new(Mutex::new(TerminalState::new(80, 24, None))),
+            search_events: std::sync::Weak::new(),
+            displayed_target_epoch: Arc::new(AtomicU64::new(4)),
+            _herdr_permit: Some(crate::herdr_budget::isolated_test_permit()),
+            is_core: true,
+            tui_upload_pending: AtomicBool::new(false),
+            herdr_command_active: AtomicBool::new(false),
+            herdr_snapshot_active: AtomicBool::new(false),
+        };
+        let rejects = |json: &str| {
+            let (fd, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
+            assert!(!entry.send_herdr_upload(json, fd.into()));
+            peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            assert_eq!(peer.read(&mut [0; 1]).unwrap(), 0);
+        };
+        let current = r#"{"coreId":"c","terminalId":"t1","epoch":4,"name":"a.txt","requestId":1}"#;
+        rejects("{}");
+        rejects(&current.replace('4', "3"));
+        assert!(entry.send_herdr_json(r#"{"type":"herdr_resume"}"#));
+        rejects(current);
+        entry.close();
+        rejects(current);
+    }
+
+    #[test]
     fn herdr_commands_reject_unbounded_and_irrelevant_payloads() {
         use std::io::Write;
         use std::os::fd::AsRawFd;
@@ -1319,12 +1704,16 @@ mod tests {
         let (sender, _receiver) = mpsc::channel(HERDR_COMMAND_QUEUE_LIMIT);
         let (_event_sender, events) = std_mpsc::channel();
         let entry = SessionEntry {
+            shell_health: Arc::default(),
             events: EventReceiver::Ordinary(Mutex::new(events)),
             commands: sender,
             terminal: Arc::new(Mutex::new(TerminalState::new(80, 24, None))),
+            search_events: std::sync::Weak::new(),
             displayed_target_epoch: Arc::new(AtomicU64::new(0)),
             cancel: CancellationToken::new(),
             _herdr_permit: Some(crate::herdr_budget::isolated_test_permit()),
+            is_core: false,
+            tui_upload_pending: AtomicBool::new(false),
             herdr_command_active: AtomicBool::new(false),
             herdr_snapshot_active: AtomicBool::new(false),
         };
@@ -1355,12 +1744,16 @@ mod tests {
         let (queue, _live_transport) = herdr_test_queue();
         let (commands, _receiver) = mpsc::channel(1);
         let entry = Arc::new(SessionEntry {
+            shell_health: Arc::default(),
             cancel: queue.cancel.clone(),
             events: EventReceiver::Herdr(queue),
             commands,
             terminal: Arc::new(Mutex::new(TerminalState::new(80, 24, None))),
+            search_events: std::sync::Weak::new(),
             displayed_target_epoch: Arc::new(AtomicU64::new(0)),
             _herdr_permit: Some(crate::herdr_budget::isolated_test_permit()),
+            is_core: false,
+            tui_upload_pending: AtomicBool::new(false),
             herdr_command_active: AtomicBool::new(false),
             herdr_snapshot_active: AtomicBool::new(false),
         });

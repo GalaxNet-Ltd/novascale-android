@@ -1,0 +1,23 @@
+<resources>
+    <string name="terminal_integration">高级终端集成</string>
+    <string name="terminal_integration_detail">使用远程程序提供的标题和进度。</string>
+    <string name="terminal_remote_titles">显示远程标题</string>
+    <string name="terminal_remote_titles_detail">在 SSH 标签页和终端通知中显示标题。自定义标签名优先。标题可能包含私人信息。</string>
+    <string name="terminal_command_progress">显示命令进度</string>
+    <string name="terminal_command_progress_detail">当命令报告进度时，在 SSH 终端顶部显示进度条。</string>
+    <string name="background_title">后台与通知</string>
+    <string name="background_service">后台服务</string>
+    <string name="background_waiting">连接 SSH 或 Herdr 会话后启动。</string>
+    <string name="background_starting">正在启动…</string>
+    <string name="background_active">运行中 · SSH %1$d 个 · Herdr %2$d 个</string>
+    <string name="background_unavailable">服务未运行。Android 可能会中断后台会话。</string>
+    <string name="background_battery">电池优化</string>
+    <string name="background_restricted">后台活动受限。Android 可能会停止后台会话。请在应用信息中查看耗电设置。</string>
+    <string name="background_optimized">已优化。手机闲置时，Android 可能会暂停网络访问。点按查看应用信息。</string>
+    <string name="background_exempt">未启用电池优化。点按查看应用信息。</string>
+    <string name="background_notification_permission">通知权限</string>
+    <string name="background_allowed">已允许。可在 Android 设置中管理通知。</string>
+    <string name="background_channel_blocked">终端通知已关闭。打开通知渠道设置。</string>
+    <string name="background_service_muted">显示后台服务通知</string>
+    <string name="background_settings_unavailable">请在 Android 设置中打开应用信息。</string>
+</resources>

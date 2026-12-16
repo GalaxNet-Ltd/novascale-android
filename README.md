@@ -6,7 +6,7 @@ This repository contains the Android application and its build instructions. The
 
 ## Release status
 
-This source corresponds to NovaScale **1.1.0 (version code 7)**. The immutable
+The last tagged release is NovaScale **1.1.0 (version code 7)**. The immutable
 [`v1.1.0-play.7` tag](https://github.com/GalaxNet-Ltd/novascale-android/tree/v1.1.0-play.7)
 contains the application source, dependency records and matching LGPL source
 archive. See [RELEASE.md](RELEASE.md) for the build inputs and source downloads.
@@ -16,11 +16,22 @@ submission records and signing credentials live in a separate private workspace.
 
 The Android application includes:
 
-- One app-scoped `tsnet.Server` built from official stable `tailscale.com v1.102.4`; no `tailscale/libtailscale` and no Android `VpnService`.
+- One app-scoped `tsnet.Server` built from official stable `tailscale.com v1.106.5` with automatic hybrid key exchange for compatible peers. On the first successful discovery in a Ping run, the app can send one TSMP ping through WireGuard to an idle, verified peer. The handshake label uses the current session protocol. Latency and route come from discovery.
 - External-browser web login, multiple saved tailnets with one active node, default/custom HTTPS control servers, isolated persisted identities and SSH settings, native profile switching, lifetime peer discovery with an online-only default, route-aware Tailscale ping, logout, and a socket-pair FD bridge for tailnet streams.
 - `russh 0.62.2` SSH with Tailscale SSH none, password, and OpenSSH private-key authentication; strict shared TOFU/change host-key handling; PTY resize; and up to six terminal tabs.
-- `libghostty-vt` 1.0.0 (`vt-1.0.0`), pinned to commit `0fa3d577a5614150ff8e2c152de5fb9d5c6d2dec`, using its stable public C API through NovaScale's incremental snapshot adapter.
+- Optional tmux and Herdr TUI session discovery in SSH settings. Each tab can open a plain shell, attach to an existing session or create one. Detaching the remote client returns to a shell in that tab. These SSH options are free.
+- In any SSH tab, tap **Paste** above the keyboard to insert text or a web link. If the Android clipboard contains one readable file or image, NovaScale uploads it through SFTP to a private directory under `/tmp` on the SSH host. Choose **Paste path** to insert the path without pressing Enter or **Copy path** to save it for later. Files can be up to 64 MiB and clipboard images up to 8 MiB. Large images may be scaled down.
+- **Background & notifications** shows the optional service for active SSH and native Herdr sessions, session counts and Android battery settings. Enable terminal alerts separately. After more than 30 seconds away or a network change, NovaScale checks resumable connections and keeps responsive sessions. Android can still suspend networking or stop the app.
+- **Settings → Terminal → Advanced terminal integration** shows remote titles and command progress by default. Custom SSH tab names take priority. You can turn off either feature separately. Turning off integration keeps host information in alerts and preserves your choices.
+- **Find in terminal** searches local SSH and Herdr Core history. Herdr Remote offers **Find on screen** for the current view. Open either from the terminal menu or press **Ctrl+Shift+F**. The arrows jump between matches. Search text stays on the device.
+- Modified keys such as Shift+Enter and Ctrl+Enter send distinct sequences when the remote program requests xterm `modifyOtherKeys` level 2. Kitty keyboard mode takes precedence.
+- `libghostty-vt` 1.1.0 (`vt-1.1.0`), pinned to commit `58deb5fb92503433c9da25047f9e7932b0ef1a2c`, using its stable public C API through NovaScale's incremental snapshot adapter.
 - Herdr Remote with native workspace, tab and agent controls, retained sessions, scrollback and terminal keyboard support.
+- Herdr Core over SSH with live terminal switching, Spaces, Inbox, pins, registered machines, bounded history and document uploads. Detach keeps the remote process running. Reconnect checks the server, machine and terminal identities.
+- In either native Herdr terminal, use **Upload file** or **Upload clipboard image**. Tapping **Paste** with an image on the Android clipboard also starts an upload. Choose **Paste path** to insert the path without pressing Enter or replacing the image. **Copy path** saves the path for later. Herdr Remote requires SFTP and accepts files up to 64 MiB. Core files and clipboard images in either viewer have an 8 MiB limit. Large clipboard photos may be scaled down. Choose **Upload file** to preserve the original.
+- Optional on-device alerts from SSH OSC 7501, Herdr Remote and Herdr Core. Choosing Herdr in the SSH picker also enables agent status reports when the host supports Herdr's API bridge and allows additional SSH channels. Tap an alert to return to its live tab, pane or terminal. Background alerts require a live session, a running app and Android notification permission. There is no push delivery.
+- Alerts show the host name or address, the reason and an available remote title. Titles may contain private details such as project names. Android notification listeners and lock screens configured to show sensitive content can display these details. The redacted lock-screen preview omits the host and title. Turn off **Show remote titles** to hide titles in SSH tabs and alerts.
+- RustDesk-compatible Remote Desktop over Direct IP. Enable Direct IP on the host, then use the separate desktop port (default TCP 21118). Connect over the selected tailnet, subnet route or saved direct route. Use a trusted network or Tailscale because the desktop protocol can be unencrypted. Passwords are optional and can be stored separately after a successful connection. Control requires host permission and a visible frame. Switch displays in the top bar. The lower-right buttons toggle a floating mouse and keyboard with shortcuts for the remote OS. The viewer also supports touch, hardware input and connection statistics.
 - Direct SSH hosts alongside tailnet hosts, custom host groups and pinned hosts.
 - Kitty graphics for direct PNG/RGB/RGBA uploads, zlib/chunking, Unicode placeholders, and Canvas rendering, with bounded native decoding and cached image assets.
 - An independent Android terminal view using hardware-accelerated Canvas, cached fonts/text metrics and retained row drawing commands, with IME/hardware-key input, selection, paste, scrolling and pinch-to-resize.
@@ -40,7 +51,12 @@ The published application ID is `cc.galaxnet.novascale`.
 
 Android Pro uses direct, serverless Google Play billing and a native purchase
 sheet. Its one-time unlock supports ongoing development and expands saved
-tailnets, host groups and daily Herdr usage. See [TESTING.md](TESTING.md#billing-development-variants)
+tailnets, host groups and daily remote access. The free Play tier includes
+three daily native Herdr visits shared between Herdr Remote and Core, plus
+three separate desktop visits. Each allowance accumulates short visits across
+sessions. Thirty seconds of connected foreground use consumes one visit, with
+a maximum of one per session. Desktop starts counting after video appears.
+See [TESTING.md](TESTING.md#billing-development-variants)
 for fixture tests and the [dependency record](third_party/play-billing/README.md)
 for the Play SDK terms and distribution checks.
 Community builds include all local features without a billing SDK. Feature
@@ -70,7 +86,7 @@ Requirements:
 - JDK 17
 - Android SDK platform 36 and Build Tools 36.0.0
 - Android NDK 28.2.13676358 (r28c)
-- Go 1.26.6 (the AAR script selects the pinned toolchain automatically)
+- Go 1.27.4 (the AAR script selects the pinned toolchain automatically)
 - Rust 1.88 or newer with `aarch64-linux-android` and `x86_64-linux-android` targets
 - `curl`, `tar`, `unzip`, and `readelf`
 

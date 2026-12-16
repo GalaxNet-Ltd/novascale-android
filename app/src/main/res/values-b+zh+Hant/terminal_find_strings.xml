@@ -1,0 +1,5 @@
+<resources>
+    <string name="terminal_find">在終端機中尋找</string>
+    <string name="terminal_find_screen">在目前畫面尋找</string>
+    <string name="terminal_find_failed">請縮小搜尋範圍</string>
+</resources>

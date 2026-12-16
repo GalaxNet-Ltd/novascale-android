@@ -26,7 +26,13 @@ internal data class TerminalSettings(
     val fontSizeSp: Float = DEFAULT_TERMINAL_FONT_SIZE_SP,
     val cursorShapeId: String = TerminalCursorShapeOption.BEAM.id,
     val herdrImproveTextContrast: Boolean = true,
+    val advancedTerminalIntegration: Boolean = true,
+    val showRemoteTitles: Boolean = true,
+    val showCommandProgress: Boolean = true,
 ) {
+    val remoteTitlesEnabled: Boolean get() = advancedTerminalIntegration && showRemoteTitles
+    val commandProgressEnabled: Boolean get() = advancedTerminalIntegration && showCommandProgress
+
     val font: TerminalFontOption
         get() = TerminalFontOption.fromId(fontId)
 

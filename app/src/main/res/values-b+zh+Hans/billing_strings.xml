@@ -16,7 +16,7 @@
     <string name="pro_herdr_detail">全天随时开始新的远程访问。</string>
     <string name="pro_tailnets_limit">免费版可保存一个 Tailnet。</string>
     <string name="pro_groups_limit">免费版可创建三个自定义主机分组。</string>
-    <string name="pro_herdr_limit">免费版每天可访问 Herdr 三次。已开始的访问可继续使用。</string>
+    <string name="pro_herdr_limit">Herdr 远程与 Herdr Core 每天共享三次免费访问。已开始的访问可继续使用。</string>
     <string name="pro_buy_price">购买 Pro — %1$s</string>
     <string name="pro_buy">购买 Pro</string>
     <string name="pro_later">稍后再说</string>
@@ -32,7 +32,7 @@
     <string name="pro_retry">重试</string>
     <string name="pro_privacy">隐私</string>
     <string name="pro_terms">条款</string>
-    <string name="pro_herdr_remaining">可用 %1$d 次免费 Herdr 访问 · 已预留 %2$d 次。连接使用满 30 秒计为一次；短时访问会累计。</string>
+    <string name="pro_herdr_remaining">Herdr 远程与 Core 共享免费额度，剩余 %1$d 次，已预留 %2$d 次。前台连接使用累计满 30 秒计一次。</string>
     <string name="pro_herdr_reset">新访问额度将在本地时间 %1$s 零点重置。已开始的访问可继续。</string>
     <string name="pro_replace_tailnet">替换当前 Tailnet</string>
     <string name="pro_replace_tailnet_description">以新身份替换当前网络。相关本地工具将关闭；替换成功后，旧网络的登录、SSH 凭据和主机信任记录将被移除。取消可保留当前网络。</string>

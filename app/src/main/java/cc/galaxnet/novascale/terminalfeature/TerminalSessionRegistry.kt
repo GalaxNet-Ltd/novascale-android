@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 
 internal data class TerminalSessionSummary(
     val key: String,
@@ -39,6 +40,7 @@ internal data class TerminalSessionTab(
     val title: UiText,
     val runtime: TerminalRuntime,
     val config: RemoteConnectionConfig,
+    val hasCustomTitle: Boolean = false,
 )
 
 /**
@@ -48,7 +50,6 @@ internal data class TerminalSessionTab(
  */
 internal class TerminalSessionRegistry private constructor(
     private val runtimeFactory: () -> TerminalRuntime,
-    private val backgroundServiceUpdater: (enabled: Boolean, sessionCount: Int) -> Unit,
     private val tabTitleFactory: (Int) -> UiText,
 ) : AutoCloseable {
     constructor(
@@ -63,28 +64,29 @@ internal class TerminalSessionRegistry private constructor(
                 scope = applicationScope,
             )
         },
-        backgroundServiceUpdater = { enabled, count ->
-            TerminalBackgroundService.update(context.applicationContext, enabled, count)
-        },
         tabTitleFactory = { id -> uiText(R.string.terminal_default_tab, id) },
     )
 
     internal constructor(
         runtimeFactory: () -> TerminalRuntime,
-        backgroundServiceUpdater: (Boolean, Int) -> Unit = { _, _ -> },
         @Suppress("UNUSED_PARAMETER") testing: Unit = Unit,
     ) : this(
         runtimeFactory,
-        backgroundServiceUpdater,
         { defaultTerminalTabTitle(it).asUiText() },
     )
 
     private val groups = linkedMapOf<String, TerminalSessionGroup>()
+    internal fun findTab(runtime: TerminalRuntime): Pair<TerminalSessionGroup, Int>? {
+        for (group in groups.values) {
+            group.tabs.value.firstOrNull { it.runtime === runtime }?.let { return group to it.id }
+        }
+        return null
+    }
     private val mutableSessions = MutableStateFlow<List<TerminalSessionSummary>>(emptyList())
     val sessions: StateFlow<List<TerminalSessionSummary>> = mutableSessions.asStateFlow()
 
-    private var keepInBackground = false
-    private var lastBackgroundServiceState: Pair<Boolean, Int>? = null
+    private val runtimes = MutableStateFlow<List<TerminalRuntime>>(emptyList())
+    val connectedCount = runtimes.connectedCount { runtime -> runtime.state.map { it.connected } }
 
     fun getOrCreate(
         key: String,
@@ -118,15 +120,15 @@ internal class TerminalSessionRegistry private constructor(
         return "$hostId:${UUID.randomUUID()}"
     }
 
-    fun setKeepInBackground(enabled: Boolean) {
-        keepInBackground = enabled
-        updateBackgroundService()
-    }
-
     fun closeGroup(key: String) {
         val group = groups.remove(key) ?: return
         group.closeRuntimes()
         publish()
+    }
+
+    /** The controller decides whether its exact tab is presented and eligible. */
+    internal fun checkNetworkChange() {
+        runtimes.value.forEach { it.checkNetworkChange() }
     }
 
     fun closeAll() {
@@ -143,14 +145,7 @@ internal class TerminalSessionRegistry private constructor(
 
     private fun publish() {
         mutableSessions.value = groups.values.map(TerminalSessionGroup::summary)
-        updateBackgroundService()
-    }
-
-    private fun updateBackgroundService() {
-        val next = keepInBackground to groups.values.sumOf { it.tabs.value.size }
-        if (lastBackgroundServiceState == next) return
-        lastBackgroundServiceState = next
-        backgroundServiceUpdater(next.first, next.second)
+        runtimes.value = groups.values.flatMap { group -> group.tabs.value.map { it.runtime } }
     }
 
     override fun close() = closeAll()
@@ -266,7 +261,7 @@ internal class TerminalSessionGroup(
         mutableTabs.value = mutableTabs.value.map { tab ->
             if (tab.id == tabId) {
                 renamed = true
-                tab.copy(title = normalized.asUiText())
+                tab.copy(title = normalized.asUiText(), hasCustomTitle = true)
             } else {
                 tab
             }

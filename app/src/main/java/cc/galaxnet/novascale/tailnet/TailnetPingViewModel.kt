@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,9 +64,11 @@ internal data class TailnetPingUiState(
 internal class TailnetPingViewModel(
     private val backend: TailnetBackend,
     private val address: String,
+    private val expectedNodeKeyDigest: String?,
     private val totalRounds: Int = 10,
     private val intervalMillis: Long = 1_000,
 ) : ViewModel() {
+    private val profileId = backend.currentProfileId
     private val mutableUiState = MutableStateFlow(TailnetPingUiState(totalRounds = totalRounds))
     val uiState: StateFlow<TailnetPingUiState> = mutableUiState.asStateFlow()
     private var pingJob: Job? = null
@@ -74,11 +77,15 @@ internal class TailnetPingViewModel(
         if (pingJob?.isActive == true) return
         mutableUiState.value = TailnetPingUiState(totalRounds = totalRounds, isRunning = true)
         val launchedJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            // Only the first successful discovery may open an idle tunnel.
+            // Later rounds still read the peer's current protocol independently.
+            var probeHandshake = !expectedNodeKeyDigest.isNullOrBlank()
             try {
                 for (round in 1..totalRounds) {
+                    if (backend.currentProfileId != profileId) break
                     mutableUiState.update { it.copy(currentRound = round) }
                     val result = try {
-                        backend.ping(address)
+                        backend.pingPeer(address, expectedNodeKeyDigest, probeHandshake)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -89,6 +96,9 @@ internal class TailnetPingViewModel(
                             path = null,
                         )
                     }
+                    coroutineContext.ensureActive()
+                    if (backend.currentProfileId != profileId) break
+                    if (result.isReachable) probeHandshake = false
                     mutableUiState.update { state ->
                         state.copy(
                             samples = state.samples + TailnetPingSample(round, result),
@@ -98,7 +108,10 @@ internal class TailnetPingViewModel(
                 }
             } finally {
                 if (pingJob === coroutineContext[Job]) {
-                    mutableUiState.update { it.copy(isRunning = false) }
+                    mutableUiState.update {
+                        if (backend.currentProfileId == profileId) it.copy(isRunning = false)
+                        else TailnetPingUiState(totalRounds = totalRounds)
+                    }
                     pingJob = null
                 }
             }
@@ -126,11 +139,12 @@ internal class TailnetPingViewModel(
     class Factory(
         private val backend: TailnetBackend,
         private val address: String,
+        private val expectedNodeKeyDigest: String?,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass.isAssignableFrom(TailnetPingViewModel::class.java))
-            return TailnetPingViewModel(backend, address) as T
+            return TailnetPingViewModel(backend, address, expectedNodeKeyDigest) as T
         }
     }
 }

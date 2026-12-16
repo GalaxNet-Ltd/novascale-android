@@ -88,6 +88,9 @@
     <string name="pinging_host">正在 Ping %1$s</string>
     <string name="waiting_for_response">正在等待响应…</string>
     <string name="ping_round">第 %1$d 轮，共 %2$d 轮</string>
+    <string name="ping_handshake_hybrid">WireGuard 混合后量子握手（ML-KEM-768）</string>
+    <string name="ping_handshake_classic">标准 WireGuard 握手</string>
+    <string name="ping_handshake_unknown">设备可达，暂时无法确认 WireGuard 握手类型</string>
     <string name="direct_endpoint">直连端点</string>
     <string name="ping_stat_last">最新</string>
     <string name="ping_stat_average">平均</string>
@@ -106,11 +109,7 @@
     <string name="latency_milliseconds">%1$.1f 毫秒</string>
     <string name="screen_tailscale_ping">Tailscale Ping</string>
 
-    <string name="section_host_information">主机信息</string>
-    <string name="section_ssh_configuration">SSH 配置</string>
-    <string name="save_settings">保存设置</string>
     <string name="remove_saved_settings">移除已保存的设置</string>
-    <string name="ssh_settings_saved">SSH 设置已安全保存在此设备上。</string>
     <string name="ssh_settings_save_failed">无法加密并保存 SSH 设置。</string>
     <string name="ssh_settings_removed">已移除保存的 SSH 设置。</string>
     <string name="choose_tailnet_peers">从 %1$d 个 Tailnet 对端中选择</string>
@@ -124,6 +123,11 @@
     <string name="auth_private_key">私钥</string>
     <string name="auth_key_short">密钥</string>
     <string name="auth_none_description">“无”适用于 Tailscale SSH，以及在传输建立后进行身份验证的服务器。</string>
+    <string name="ssh_show_password">显示密码</string>
+    <string name="ssh_hide_password">隐藏密码</string>
+    <string name="ssh_show_passphrase">显示密钥口令</string>
+    <string name="ssh_hide_passphrase">隐藏密钥口令</string>
+    <string name="ssh_settings_remove_failed">无法移除已保存的 SSH 设置。</string>
     <string name="label_password">密码</string>
     <string name="label_openssh_private_key">OpenSSH 私钥</string>
     <string name="private_key_storage_description">保存的配置使用受 Android Keystore 保护的密钥加密。</string>
@@ -164,7 +168,7 @@
     <string name="logout_failed">无法退出登录。</string>
     <string name="terminal_appearance">终端外观</string>
     <string name="keep_sessions_background">在后台保持会话</string>
-    <string name="keep_sessions_background_description">提高活动会话的优先级；进程终止后需要重新连接。</string>
+    <string name="keep_sessions_background_description">提高 SSH 和 Herdr 活动连接的优先级。若 Android 停止应用，需重新连接。</string>
     <string name="file_previews">文件预览</string>
     <string name="preview_summary">%1$s 限制 · %2$s</string>
     <string name="tap_opens_preview">轻触打开预览</string>
@@ -180,7 +184,6 @@
     <string name="preview_unlimited_warning">可能会使用大量存储空间和流量</string>
 
     <string name="screen_terminal_host">终端 · %1$s</string>
-    <string name="screen_ssh_host">SSH · %1$s</string>
     <string name="screen_terminal_settings">终端设置</string>
     <string name="close_terminal_title">关闭终端会话？</string>
     <string name="close_terminal_multiple_description">这将断开全部 %1$d 个实时终端标签页。请改用分离以保持其运行。</string>
@@ -219,6 +222,7 @@
     <string name="terminal_status_negotiating">正在协商 SSH…</string>
     <string name="terminal_status_start_failed">无法启动 SSH 会话</string>
     <string name="terminal_status_disconnected">SSH 会话已断开。</string>
+    <string name="terminal_status_ssh_authenticated">SSH 验证成功</string>
     <string name="terminal_status_authenticated">SSH 验证成功；正在打开终端…</string>
     <string name="terminal_status_failed">SSH 会话失败</string>
     <string name="terminal_status_closed">SSH 会话已关闭</string>
@@ -380,7 +384,7 @@
     <string name="try_another_app">尝试其他应用</string>
 
     <string name="notification_channel_terminals">终端会话</string>
-    <string name="notification_channel_terminals_description">保持已分离的 NovaScale 终端会话连接</string>
+    <string name="notification_channel_terminals_description">显示活动的 SSH 和 Herdr 连接，可一键全部关闭</string>
     <plurals name="active_terminal_sessions">
         <item quantity="other">%1$d 个终端会话正在运行</item>
     </plurals>

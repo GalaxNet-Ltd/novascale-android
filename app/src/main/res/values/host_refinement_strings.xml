@@ -13,7 +13,7 @@
     <string name="hosts_group_unavailable">Unavailable hosts stay in this group.</string>
     <string name="hosts_group_name_error">Use a unique group name without control characters.</string>
     <string name="hosts_group_assign_new">Create a group here to organize this host.</string>
-    <string name="herdr_action_description">Persistent sessions</string>
+    <string name="herdr_action_description">Legacy Herdr TUI sessions</string>
     <string name="herdr_session_help">Choose a session on %1$s. Detach to leave your remote work running.</string>
     <string name="herdr_session_running">Running</string>
     <string name="herdr_session_stopped">Start on connect</string>

@@ -13,7 +13,7 @@
     <string name="hosts_group_unavailable">目前無法使用的主機會保留在此群組中。</string>
     <string name="hosts_group_name_error">請使用不重複且不含控制字元的群組名稱。</string>
     <string name="hosts_group_assign_new">在此建立群組以整理此主機。</string>
-    <string name="herdr_action_description">持續工作階段</string>
+    <string name="herdr_action_description">舊版 Herdr TUI 工作階段</string>
     <string name="herdr_session_help">選擇 %1$s 上的工作階段。分離連線後，遠端工作會繼續執行。</string>
     <string name="herdr_session_running">執行中</string>
     <string name="herdr_session_stopped">連線時啟動</string>

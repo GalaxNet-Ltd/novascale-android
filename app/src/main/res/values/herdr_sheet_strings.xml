@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 NovaScale contributors. SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <plurals name="herdr_visits_left_today">
+        <item quantity="one">%1$d shared Herdr visit left today</item>
+        <item quantity="other">%1$d shared Herdr visits left today</item>
+    </plurals>
+    <string name="herdr_visits_none_today">No new visits · Resets at midnight</string>
+    <string name="herdr_visit_details">Shared Herdr visits</string>
+</resources>

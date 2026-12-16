@@ -10,6 +10,8 @@ if [[ ! -f "$apk" ]]; then
     exit 1
 fi
 
+# Archive extraction runs from a temporary directory.
+apk="$(cd "$(dirname "$apk")" && pwd)/$(basename "$apk")"
 zipalign="$(find "$ANDROID_SDK_ROOT/build-tools" -type f -name zipalign -print | sort -V | tail -n 1)"
 if [[ -z "$zipalign" ]]; then
     echo "zipalign was not found under $ANDROID_SDK_ROOT/build-tools" >&2

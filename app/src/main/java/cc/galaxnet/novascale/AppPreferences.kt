@@ -58,6 +58,21 @@ internal class AppPreferences(private val context: Context) {
     }
     suspend fun setProxyBackground(enabled: Boolean) { context.novaScaleSettings.edit { it[PROXY_BACKGROUND] = enabled } }
 
+    enum class DesktopMouseMode { AUTO, SHOWN, HIDDEN }
+    private val desktopMouseKey = stringPreferencesKey("desktop_mouse_mode")
+    val desktopMouseMode: Flow<DesktopMouseMode> = context.novaScaleSettings.data.map { values ->
+        DesktopMouseMode.entries.firstOrNull { it.name == values[desktopMouseKey] } ?: DesktopMouseMode.AUTO
+    }
+    suspend fun setDesktopMouseMode(mode: DesktopMouseMode) {
+        context.novaScaleSettings.edit { it[desktopMouseKey] = mode.name }
+    }
+
+    private val alertKey = booleanPreferencesKey("terminal_local_alerts")
+    val terminalAlerts: Flow<Boolean> = context.novaScaleSettings.data.map { it[alertKey] ?: false }
+    suspend fun setTerminalAlerts(enabled: Boolean) {
+        context.novaScaleSettings.edit { it[alertKey] = enabled }
+    }
+
     val keepTerminalSessionsInBackground: Flow<Boolean> = context.novaScaleSettings.data.map { values ->
         values[KEEP_TERMINALS_IN_BACKGROUND] ?: false
     }
@@ -69,6 +84,9 @@ internal class AppPreferences(private val context: Context) {
             fontSizeSp = values[TERMINAL_FONT_SIZE] ?: DEFAULT_TERMINAL_FONT_SIZE_SP,
             cursorShapeId = values[TERMINAL_CURSOR_SHAPE] ?: TerminalCursorShapeOption.BEAM.id,
             herdrImproveTextContrast = values[HERDR_IMPROVE_TEXT_CONTRAST] ?: true,
+            advancedTerminalIntegration = values[ADVANCED_TERMINAL_INTEGRATION] ?: true,
+            showRemoteTitles = values[SHOW_REMOTE_TITLES] ?: true,
+            showCommandProgress = values[SHOW_COMMAND_PROGRESS] ?: true,
         ).normalized()
     }
 
@@ -111,6 +129,18 @@ internal class AppPreferences(private val context: Context) {
 
     suspend fun setHerdrImproveTextContrast(enabled: Boolean) {
         context.novaScaleSettings.edit { it[HERDR_IMPROVE_TEXT_CONTRAST] = enabled }
+    }
+
+    suspend fun setAdvancedTerminalIntegration(enabled: Boolean) {
+        context.novaScaleSettings.edit { it[ADVANCED_TERMINAL_INTEGRATION] = enabled }
+    }
+
+    suspend fun setShowRemoteTitles(enabled: Boolean) {
+        context.novaScaleSettings.edit { it[SHOW_REMOTE_TITLES] = enabled }
+    }
+
+    suspend fun setShowCommandProgress(enabled: Boolean) {
+        context.novaScaleSettings.edit { it[SHOW_COMMAND_PROGRESS] = enabled }
     }
 
     suspend fun addImportedTerminalTheme(theme: TerminalThemePalette) {
@@ -157,6 +187,9 @@ internal class AppPreferences(private val context: Context) {
         val PROXY_PORT = intPreferencesKey("proxy_port")
         val PROXY_BACKGROUND = booleanPreferencesKey("proxy_background")
         val KEEP_TERMINALS_IN_BACKGROUND = booleanPreferencesKey("keep_terminal_sessions_in_background")
+        val ADVANCED_TERMINAL_INTEGRATION = booleanPreferencesKey("advanced_terminal_integration")
+        val SHOW_REMOTE_TITLES = booleanPreferencesKey("show_remote_titles")
+        val SHOW_COMMAND_PROGRESS = booleanPreferencesKey("show_command_progress")
         val TERMINAL_THEME = stringPreferencesKey("terminal_theme")
         val TERMINAL_FONT = stringPreferencesKey("terminal_font")
         val TERMINAL_FONT_SIZE = floatPreferencesKey("terminal_font_size")

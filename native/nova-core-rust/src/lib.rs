@@ -3,13 +3,21 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+mod desktop;
 mod herdr;
 mod herdr_budget;
+mod herdr_core;
 mod herdr_transport;
 mod model;
+mod program_status;
 mod session;
 mod sftp;
+mod shell_health;
+mod shell_herdr;
+mod shell_sessions;
 mod terminal;
+mod terminal_metadata;
+mod terminal_search;
 
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jint, jlong};
@@ -26,6 +34,16 @@ const _NATIVE_BUILD_INFO: NativeMethod = native_method! {
 const _NATIVE_START_SSH: NativeMethod = native_method! {
     java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
     static extern fn native_start_ssh(fd: jint, request: JString) -> JString,
+};
+
+const _NATIVE_PROBE_SHELL: NativeMethod = native_method! {
+    java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
+    static extern fn native_probe_shell(session_id: jlong, sequence: jlong) -> jint,
+};
+
+const _NATIVE_CANCEL_SHELL_PROBE: NativeMethod = native_method! {
+    java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
+    static extern fn native_cancel_shell_probe(session_id: jlong, sequence: jlong),
 };
 
 const _NATIVE_START_HERDR: NativeMethod = native_method! {
@@ -48,6 +66,16 @@ const _NATIVE_SEND_COMMAND: NativeMethod = native_method! {
     static extern fn native_send_command(session_id: jlong, command: JString) -> jboolean,
 };
 
+const _NATIVE_HERDR_CORE_UPLOAD: NativeMethod = native_method! {
+    java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
+    static extern fn native_herdr_core_upload(session_id: jlong, fd: jint, metadata: JString) -> jboolean,
+};
+
+const _NATIVE_HERDR_TUI_UPLOAD: NativeMethod = native_method! {
+    java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
+    static extern fn native_herdr_tui_upload(session_id: jlong, fd: jint) -> jboolean,
+};
+
 const _NATIVE_SNAPSHOT: NativeMethod = native_method! {
     java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
     static extern fn native_snapshot(session_id: jlong) -> [jbyte],
@@ -67,6 +95,10 @@ const _NATIVE_FRAME: NativeMethod = native_method! {
 const _NATIVE_HERDR_FRAME: NativeMethod = native_method! {
     java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
     static extern fn native_herdr_frame_with_epoch(session_id: jlong, frame_revision: jlong, image_revision: jlong) -> [jbyte],
+};
+const _NATIVE_TERMINAL_SEARCH: NativeMethod = native_method! {
+    java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
+    static extern fn native_terminal_search(session_id: jlong, epoch: jlong, owner: jlong, query: JString, direction: jint) -> [jbyte],
 };
 const _NATIVE_GRAPHICS_PROBE: NativeMethod = native_method! {
     java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
@@ -95,7 +127,7 @@ fn native_build_info<'local>(
     JString::from_str(
         env,
         format!(
-            r#"{{"apiVersion":{},"rustCore":"0.1.0","russh":"0.62.2","russhSftp":"2.3.0","ghostty":"vt-1.0.0","ghosttyCommit":"0fa3d577a5614150ff8e2c152de5fb9d5c6d2dec","snapshotAbi":2,"imageSnapshotAbi":1,"crypto":"ring+rsa"}}"#,
+            r#"{{"apiVersion":{},"rustCore":"0.1.0","russh":"0.62.2","russhSftp":"2.3.0","ghostty":"vt-1.1.0","ghosttyCommit":"58deb5fb92503433c9da25047f9e7932b0ef1a2c","snapshotAbi":2,"imageSnapshotAbi":1,"crypto":"ring+rsa"}}"#,
             API_VERSION
         ),
     )
@@ -163,7 +195,7 @@ fn start_native<'local>(
 }
 
 // Check UTF-16 code units before allocating the Rust String; the subsequent
-// byte-length check catches non-ASCII expansion. Only Herdr uses this limit.
+// byte-length check catches non-ASCII expansion.
 fn java_string_too_long(
     env: &mut Env<'_>,
     value: &JString<'_>,
@@ -186,6 +218,34 @@ fn native_poll_event<'local>(
         .map(|entry| entry.poll_event(timeout_ms.max(0) as u64))
         .unwrap_or_default();
     JString::from_str(env, event)
+}
+
+fn native_probe_shell<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    session_id: jlong,
+    sequence: jlong,
+) -> Result<jint, jni::errors::Error> {
+    let status = manager()
+        .get(session_id.max(0) as u64)
+        .and_then(|entry| entry.probe_shell(sequence.max(0) as u64));
+    Ok(match status {
+        Some(true) => 1,
+        Some(false) => -1,
+        None => 0,
+    })
+}
+
+fn native_cancel_shell_probe<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    session_id: jlong,
+    sequence: jlong,
+) -> Result<(), jni::errors::Error> {
+    if let Some(entry) = manager().get(session_id.max(0) as u64) {
+        entry.shell_health.cancel(sequence.max(0) as u64);
+    }
+    Ok(())
 }
 
 fn native_send_command<'local>(
@@ -218,6 +278,82 @@ fn native_send_command<'local>(
             .is_some_and(|command| entry.send_command(command))
     };
     Ok(if sent { JNI_TRUE } else { JNI_FALSE })
+}
+
+fn native_herdr_core_upload<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    session_id: jlong,
+    fd: jint,
+    metadata: JString<'local>,
+) -> Result<jboolean, jni::errors::Error> {
+    if fd < 0 {
+        return Ok(JNI_FALSE);
+    }
+    // Kotlin transfers a detached, staged file exactly once. Adopt it before
+    // any operation that may reject the request, including JNI conversion.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let Some(entry) = manager().get(session_id.max(0) as u64) else {
+        return Ok(JNI_FALSE);
+    };
+    if java_string_too_long(env, &metadata, herdr_core::Upload::METADATA_LIMIT)? {
+        return Ok(JNI_FALSE);
+    }
+    Ok(
+        if entry.send_herdr_upload(&metadata.try_to_string(env)?, fd) {
+            JNI_TRUE
+        } else {
+            JNI_FALSE
+        },
+    )
+}
+
+fn native_herdr_tui_upload<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    session_id: jlong,
+    fd: jint,
+) -> Result<jboolean, jni::errors::Error> {
+    if fd < 0 {
+        return Ok(JNI_FALSE);
+    }
+    // Own the staged file even for a missing or cancelled SFTP session.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let sent = manager()
+        .get(session_id.max(0) as u64)
+        .is_some_and(|entry| entry.send_tui_upload(fd));
+    Ok(if sent { JNI_TRUE } else { JNI_FALSE })
+}
+
+fn native_terminal_search<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    session_id: jlong,
+    epoch: jlong,
+    owner: jlong,
+    query: JString<'local>,
+    direction: jint,
+) -> Result<JByteArray<'local>, jni::errors::Error> {
+    if session_id <= 0
+        || epoch < 0
+        || owner <= 0
+        || java_string_too_long(env, &query, terminal_search::MAX_QUERY_BYTES)?
+    {
+        return JByteArray::new(env, 0);
+    }
+    let Some(entry) = manager().get(session_id as u64) else {
+        return JByteArray::new(env, 0);
+    };
+    let packet = entry.find_text(
+        epoch as u64,
+        owner as u64,
+        &query.try_to_string(env)?,
+        direction,
+    );
+    let output = JByteArray::new(env, packet.len())?;
+    let bytes = unsafe { std::slice::from_raw_parts(packet.as_ptr().cast::<i8>(), packet.len()) };
+    output.set_region(env, 0, bytes)?;
+    Ok(output)
 }
 
 fn native_snapshot<'local>(
@@ -437,6 +573,8 @@ fn native_terminal_probe<'local>(
             (b"\x1b[?1049h".as_slice(), 8 | 16 | 256),
             (b"\x1b[?1049l".as_slice(), 8 | 16 | 256 | (1 << 9)),
             (b"\x1bc".as_slice(), 0),
+            (b"\x1b[>4;2m".as_slice(), 1 << 15),
+            (b"\x1b[>4m".as_slice(), 0),
         ] {
             terminal.feed(input);
             let snapshot = terminal.snapshot_bytes();

@@ -56,6 +56,110 @@ class HerdrUsageTest {
         assertFalse(meter.state.value.storageError)
     }
 
+    @Test fun `Core create competes with TUI and binds a single visit before active time`() = runTest {
+        val f = Fixture(backgroundScope)
+        val meter = f.manager()
+        runCurrent()
+        meter.reserve("tui-a")
+        meter.reserve("tui-b")
+        val pending = meter.reserveCreation()
+        assertTrue(runCatching { meter.reserveCreation() }.exceptionOrNull() is ProLimitReached)
+        assertTrue(runCatching { meter.reserve("tui-c") }.exceptionOrNull() is ProLimitReached)
+        f.time += 90_000
+        meter.tick()
+        assertEquals(0, meter.state.value.used)
+        assertTrue(meter.bindIdentity(pending, "core/t1"))
+        assertFalse(meter.bindIdentity(pending, "core/t2"))
+        assertEquals(pending, meter.reserve("core/t1"))
+        assertEquals(3, meter.state.value.reserved)
+        meter.setActive(pending, true)
+        f.time += 30_000
+        meter.tick()
+        assertEquals(1, meter.state.value.used)
+        val restored = f.manager()
+        assertEquals(pending, restored.reserve("core/t1"))
+        assertEquals(1, restored.state.value.coveredVisits)
+        assertEquals(0, restored.state.value.reserved)
+    }
+
+    @Test fun `Core cannot repoint another visit and failed persistence preserves the admission`() = runTest {
+        val f = Fixture(backgroundScope)
+        val meter = f.manager()
+        runCurrent()
+        val existing = meter.reserve("core/t1")
+        val pending = meter.reserveCreation()
+        assertFalse(meter.bindIdentity(existing, "core/t9"))
+        assertFalse(meter.bindIdentity(pending, "core/t1"))
+        assertEquals(existing, meter.reserve("core/t1"))
+        f.store.broken = true
+        assertTrue(runCatching { meter.bindIdentity(pending, "core/t2") }.isFailure)
+        assertEquals(2, meter.state.value.reserved)
+        f.store.broken = false
+        assertTrue(meter.bindIdentity(pending, "core/t2"))
+        val cancelled = meter.reserveCreation()
+        meter.end(cancelled)
+        assertFalse(meter.bindIdentity(cancelled, "core/t3"))
+        assertEquals(1, meter.state.value.remaining)
+    }
+
+    @Test fun `switches retain a covered Core visit at the daily limit and survive recovery`() = runTest {
+        val f = Fixture(backgroundScope)
+        f.store.value = HerdrUsageRecord(f.day, used = 2)
+        val meter = f.manager()
+        runCurrent()
+        val id = meter.reserve("core/t1")
+        meter.setActive(id, true)
+        f.time += 30_000
+        assertFalse(meter.retarget(id, "core/t1", "core/t2"))
+        meter.setActive(id, false)
+        assertEquals(3, meter.state.value.used)
+        assertTrue(meter.retarget(id, "core/t1", "core/t2"))
+        assertFalse(meter.retarget(id, "core/t1", "core/t3"))
+        assertTrue(runCatching { meter.reserve("core/t1") }.exceptionOrNull() is ProLimitReached)
+        assertEquals(id, meter.reserve("core/t2"))
+        meter.setActive(id, true)
+        f.time += 90_000
+        meter.tick()
+        val restored = f.manager()
+        assertEquals(id, restored.reserve("core/t2"))
+        assertEquals(3, restored.state.value.used)
+        assertEquals(1, restored.state.value.coveredVisits)
+        assertEquals(0, restored.state.value.remaining)
+    }
+
+    @Test fun `Core switch rejects collisions and rolls back on storage failure`() = runTest {
+        val f = Fixture(backgroundScope)
+        val meter = f.manager()
+        runCurrent()
+        val first = meter.reserve("core/t1")
+        val second = meter.reserve("core/t2")
+        val creating = meter.reserveCreation()
+        val provisional = f.store.value!!.visits.getValue(creating).identity
+        assertFalse(meter.retarget(creating, provisional, "core/t3"))
+        assertFalse(meter.retarget(first, "core/t1", provisional))
+        assertFalse(meter.retarget(first, "core/t1", "core/t2"))
+        assertFalse(meter.retarget(second, "core/t2", " "))
+        f.store.broken = true
+        assertTrue(runCatching { meter.retarget(first, "core/t1", "core/t3") }.isFailure)
+        f.store.broken = false
+        assertTrue(meter.retarget(first, "core/t1", "core/t3"))
+        meter.end(second)
+        assertFalse(meter.retarget(second, "core/t2", "core/t4"))
+    }
+
+    @Test fun `lost Core create results are discarded after restart`() = runTest {
+        val f = Fixture(backgroundScope)
+        val meter = f.manager()
+        runCurrent()
+        val pending = meter.reserveCreation()
+        val retained = meter.reserve("core/t5")
+        val restored = f.manager()
+        assertFalse(restored.bindIdentity(pending, "core/t6"))
+        assertEquals(setOf(retained), f.store.value!!.visits.keys)
+        assertEquals(3, restored.state.value.remaining)
+        assertEquals(retained, restored.reserve("core/t5"))
+    }
+
     @Test fun `three meaningful visits block new sessions but never interrupt an ongoing visit`() = runTest {
         val f = Fixture(backgroundScope); val meter = f.manager(); runCurrent()
         var last = ""
@@ -170,5 +274,59 @@ class HerdrUsageTest {
         assertEquals(3, meter.state.value.remaining)
         assertEquals(1, meter.state.value.retainedVisits)
         assertEquals(1, meter.state.value.coveredVisits)
+    }
+
+    @Test fun `desktop admission and short visits are independent from native Herdr`() = runTest {
+        val f = Fixture(backgroundScope)
+        val native = f.manager()
+        val ledger = Store()
+        fun desktop() = HerdrUsageManager(ledger, f.pro, backgroundScope, { f.day }, { f.time }, ProFeature.DESKTOP_VISITS)
+        val meter = desktop()
+        runCurrent()
+        repeat(3) { index ->
+            val visit = meter.reserve("viewer-$index")
+            f.time += 90_000
+            meter.setActive(visit, true)
+            f.time += 30_000
+            meter.end(visit)
+        }
+        val denied = runCatching { meter.reserve("fourth") }.exceptionOrNull()
+        assertEquals(ProFeature.DESKTOP_VISITS, (denied as ProLimitReached).feature)
+        assertEquals(3, meter.state.value.used)
+        assertEquals(3, native.state.value.remaining)
+        val shell = native.reserve("shell")
+        native.setActive(shell, true)
+        f.time += 10_000
+        native.end(shell)
+        assertEquals(10_000L, native.state.value.partialMs)
+        assertEquals(0L, meter.state.value.partialMs)
+        val restored = desktop()
+        runCurrent()
+        assertEquals(0, restored.state.value.remaining)
+        f.day++
+        restored.tick()
+        assertEquals(3, restored.state.value.remaining)
+        f.pro.setDebugPro(true)
+        val pro = restored.reserve("pro")
+        restored.setActive(pro, true)
+        f.time += 60_000
+        restored.end(pro)
+        assertEquals(0, restored.state.value.used)
+    }
+
+    @Test fun `concurrent desktop windows never release each others allowance`() = runTest {
+        val f = Fixture(backgroundScope)
+        val desktop = HerdrUsageManager(Store(), f.pro, backgroundScope, { f.day }, { f.time }, ProFeature.DESKTOP_VISITS)
+        runCurrent()
+        val first = desktop.reserve("same-host")
+        val second = desktop.reserve("same-host")
+        assertNotEquals(first, second)
+        assertEquals(1, desktop.state.value.remaining)
+        desktop.end(first)
+        desktop.setActive(second, true)
+        f.time += 30_000
+        desktop.end(second)
+        assertEquals(1, desktop.state.value.used)
+        assertEquals(0, desktop.state.value.reserved)
     }
 }

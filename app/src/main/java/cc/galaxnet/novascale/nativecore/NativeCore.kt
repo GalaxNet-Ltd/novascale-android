@@ -13,7 +13,7 @@ import cc.galaxnet.novascale.core.TerminalRenderSnapshot
 import java.util.UUID
 import org.json.JSONObject
 
-/** The only Kotlin object allowed to invoke the Rust JNI exports directly. */
+/** Rust JNI entry points for SSH, SFTP and Herdr. DesktopNative encapsulates the desktop bridge. */
 internal object NativeCore {
     init {
         System.loadLibrary("nova_core")
@@ -21,8 +21,12 @@ internal object NativeCore {
 
     @JvmStatic external fun nativeBuildInfo(): String
     @JvmStatic external fun nativeStartSsh(fd: Int, request: String): String
+    @JvmStatic external fun nativeProbeShell(sessionId: Long, sequence: Long): Int
+    @JvmStatic external fun nativeCancelShellProbe(sessionId: Long, sequence: Long)
     @JvmStatic external fun nativeStartSftp(fd: Int, request: String): String
     @JvmStatic external fun nativeStartHerdr(fd: Int, request: String): String
+    @JvmStatic external fun nativeHerdrCoreUpload(sessionId: Long, fd: Int, metadata: String): Boolean
+    @JvmStatic external fun nativeHerdrTuiUpload(sessionId: Long, fd: Int): Boolean
     @JvmStatic external fun nativePollEvent(sessionId: Long, timeoutMs: Int): String
     @JvmStatic external fun nativeSendCommand(sessionId: Long, command: String): Boolean
     @JvmStatic external fun nativeFrame(sessionId: Long, frameRevision: Long, imageRevision: Long): ByteArray
@@ -30,6 +34,10 @@ internal object NativeCore {
     @JvmStatic external fun nativeSnapshot(sessionId: Long): ByteArray
     @JvmStatic external fun nativeSnapshotWithImages(sessionId: Long, imageRevision: Long): ByteArray
     @JvmStatic external fun nativeHerdrSnapshotWithEpoch(sessionId: Long, imageRevision: Long): ByteArray
+    /** Local-only, on a worker thread. Zero refreshes, +1 goes older and -1 newer. Empty query clears. */
+    @JvmStatic external fun nativeTerminalSearch(
+        sessionId: Long, epoch: Long, owner: Long, query: String, direction: Int,
+    ): ByteArray
     @JvmStatic external fun nativeTerminalProbe(): ByteArray
     @JvmStatic external fun nativeTerminalGraphicsProbe(commands: String, scroll: Int): ByteArray
     @JvmStatic external fun nativeRelease(sessionId: Long)
@@ -69,6 +77,7 @@ internal data class NativeSessionRequest(
     val columns: Int = 80,
     val rows: Int = 24,
     val terminalTheme: NativeTerminalTheme? = null,
+    val shellOptions: ShellOptions? = null,
 ) {
     fun toJson(): String = JSONObject()
         .put("host", host)
@@ -77,6 +86,7 @@ internal data class NativeSessionRequest(
         .put("terminal", terminal)
         .put("columns", columns)
         .put("rows", rows)
+        .apply { shellOptions?.takeIf { it.enabled }?.let { put("shellOptions", it.toRequestJson()) } }
         .apply { terminalTheme?.let { put("terminalTheme", it.toJson()) } }
         .apply { expectedHostKey?.let { put("expectedHostKey", it) } }
         .toString()
@@ -107,11 +117,31 @@ internal class NativeSession private constructor(val id: Long) : AutoCloseable {
         return raw.takeIf(String::isNotEmpty)?.let(::NativeEvent)
     }
 
-    fun sendInput(value: ByteArray): Boolean = send(
+    fun sendInput(value: ByteArray, shellEpoch: Long = 0): Boolean = send(
         JSONObject()
             .put("type", "input")
+            .put("shell_epoch", shellEpoch)
             .put("base64", Base64.encodeToString(value, Base64.NO_WRAP)),
     )
+
+    fun setShellFocus(focused: Boolean, shellEpoch: Long): Boolean = send(
+        JSONObject().put("type", "shell_focus").put("focused", focused).put("shell_epoch", shellEpoch),
+    )
+
+    /** IO thread only. Null means an obsolete or cancelled attachment. */
+    fun probeShell(sequence: Long): Boolean? = when (NativeCore.nativeProbeShell(id, sequence)) {
+        1 -> true
+        -1 -> false
+        else -> null
+    }
+
+    fun cancelShellProbe(sequence: Long) = NativeCore.nativeCancelShellProbe(id, sequence)
+
+    /** Cancel and release an SSH shell without queueing behind a blocked PTY write. */
+    fun releaseShell() = NativeCore.nativeRelease(id)
+
+    fun selectShell(target: ShellTarget, create: Boolean = false): Boolean =
+        send(target.toJson().put("type", "shell_select").put("create", create))
 
     /** The epoch belongs to the displayed Herdr frame, not the latest metadata event. */
     fun sendHerdrInput(value: ByteArray, targetEpoch: Long): Boolean = send(
@@ -124,6 +154,34 @@ internal class NativeSession private constructor(val id: Long) : AutoCloseable {
     fun attachHerdr(name: String): Boolean = send(
         JSONObject().put("type", "herdr_attach").put("session_name", name),
     )
+
+    fun attachHerdrCore(coreId: String, terminalId: String, machineCoreId: String? = null, epoch: Long = 0L): Boolean = send(
+        JSONObject().put("type", "herdr_core_attach").put("coreId", coreId).put("terminalId", terminalId)
+            .put("machineCoreId", machineCoreId).put("epoch", epoch),
+    )
+
+    fun createHerdrCore(coreId: String, name: String? = null, cwd: String? = null, spaceId: String? = null,
+        epoch: Long = 0L): Boolean = send(
+        JSONObject().put("type", "herdr_core_create").put("coreId", coreId).put("epoch", epoch)
+            .put("name", name).put("cwd", cwd).put("spaceId", spaceId),
+    )
+
+    /** Serialize before the one-way FD transfer. Rust owns the descriptor on every return path. */
+    fun uploadHerdrCore(descriptor: android.os.ParcelFileDescriptor, coreId: String, terminalId: String,
+        machineCoreId: String?, epoch: Long, requestId: Long, name: String): Boolean {
+        val metadata = JSONObject().put("coreId", coreId).put("terminalId", terminalId)
+            .put("machineCoreId", machineCoreId).put("epoch", epoch).put("requestId", requestId)
+            .put("name", name).toString()
+        return NativeCore.nativeHerdrCoreUpload(id, descriptor.detachFd(), metadata)
+    }
+
+    fun cancelHerdrCoreUpload(requestId: Long): Boolean = send(
+        JSONObject().put("type", "herdr_core_upload_cancel").put("requestId", requestId),
+    )
+
+    /** Nonblocking, one-shot handoff to the shared SFTP uploader. Keep the original JNI name for compatibility. */
+    fun uploadTerminalFile(descriptor: android.os.ParcelFileDescriptor): Boolean =
+        NativeCore.nativeHerdrTuiUpload(id, descriptor.detachFd())
 
     fun resumeHerdr(): Boolean = send(JSONObject().put("type", "herdr_resume"))
 
@@ -180,7 +238,8 @@ internal class NativeSession private constructor(val id: Long) : AutoCloseable {
     }
 
     /** Epoch and pixels are sampled together by Rust while holding the terminal lock. */
-    fun herdrTerminalSnapshot(): Pair<TerminalRenderSnapshot, Long?> = readSnapshot {
+    fun herdrTerminalSnapshot(fresh: Boolean = false): Pair<TerminalRenderSnapshot, Long?> = readSnapshot {
+        if (fresh) snapshotDecoder.reset()
         val bytes = NativeCore.nativeHerdrFrameWithEpoch(id, snapshotDecoder.frameRevision, snapshotDecoder.imageRevision)
         require(bytes.size > java.lang.Long.BYTES) { "Invalid Herdr snapshot" }
         val epoch = java.nio.ByteBuffer.wrap(bytes, 0, java.lang.Long.BYTES)
@@ -359,12 +418,26 @@ internal class NativeSession private constructor(val id: Long) : AutoCloseable {
             return { fd -> parseStart(NativeCore.nativeStartSftp(fd, json)) }
         }
 
+        fun prepareTerminalTransfer(request: NativeSessionRequest, name: String, size: Long): (Int) -> NativeSession {
+            val transfer = JSONObject().put("name", name).put("size", size)
+            val json = JSONObject(request.toJson()).put("herdrTuiUpload", transfer).toString()
+            NativeCore.nativeBuildInfo()
+            return { fd -> parseStart(NativeCore.nativeStartSftp(fd, json)) }
+        }
+
         fun prepareHerdr(request: NativeSessionRequest, executable: String, sessionName: String?,
             improveTextContrast: Boolean = true, focused: Boolean = true): (Int) -> NativeSession {
             val payload = JSONObject(request.toJson()).put("herdrExecutable", executable)
                 .put("herdrImproveTextContrast", improveTextContrast).put("herdrFocused", focused)
             sessionName?.let { payload.put("herdrSessionName", it) }
             val json = payload.toString()
+            NativeCore.nativeBuildInfo()
+            return { fd -> parseStart(NativeCore.nativeStartHerdr(fd, json)) }
+        }
+
+        fun prepareHerdrCore(request: NativeSessionRequest, executable: String): (Int) -> NativeSession {
+            val json = JSONObject(request.toJson()).put("herdrCore", true)
+                .put("herdrExecutable", executable).toString()
             NativeCore.nativeBuildInfo()
             return { fd -> parseStart(NativeCore.nativeStartHerdr(fd, json)) }
         }

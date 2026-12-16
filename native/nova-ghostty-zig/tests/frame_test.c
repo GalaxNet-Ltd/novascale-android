@@ -28,8 +28,212 @@ static void first_row(uintptr_t t, char *out, size_t capacity) {
     }
     out[used] = 0; free(p);
 }
+static uint32_t input_modes(uintptr_t t) {
+    size_t length;
+    const uint8_t *p = nova_ghostty_frame(t, 0, 0, &length);
+    assert(p && length >= 80);
+    return u32(p + 56);
+}
+static void modified_keys(void) {
+    uintptr_t t = nova_ghostty_create(20, 4, 100); assert(t);
+    const uint32_t mode2 = 1u << 15, paste = 1u << 8, kitty = 1u << 9;
+    nova_ghostty_watch_programs(t);
+    feed(t, "\x1b[?2004h\x1b[>4;");
+    assert(input_modes(t) == paste);
+    feed(t, "2m\x1b[?4m");
+    assert(input_modes(t) == (paste | mode2));
+    uint8_t reply[16];
+    assert(nova_ghostty_drain_pty(t, reply, sizeof(reply)) == 7 && !memcmp(reply, "\x1b[>4;2m", 7));
+    feed(t, "\x1b[>1u");
+    assert(input_modes(t) == (paste | mode2 | kitty));
+    feed(t, "\x1b[<u\x1b[>4;1m");
+    assert(input_modes(t) == paste);
+    feed(t, "\x1b[>4;2m\x1b[!p");
+    assert(!(input_modes(t) & mode2));
+    feed(t, "\x1b[>4;2m\x1b" "c");
+    assert(input_modes(t) == 0);
+
+    // A new PTY after a multiplexer exit must negotiate its own mode.
+    feed(t, "history\r\n1\r\n2\r\n3\r\n4\x1b[>4;2m\x1b]2;unfinished");
+    assert(input_modes(t) == mode2);
+    nova_ghostty_watch_programs(t);
+    assert(input_modes(t) == 0);
+    assert(!nova_ghostty_drain_pty(t, reply, sizeof(reply)));
+    char text[32];
+    nova_ghostty_scroll(t, -100);
+    first_row(t, text, sizeof(text));
+    assert(!strncmp(text, "history", 7));
+    nova_ghostty_destroy(t);
+}
+static void shell_focus(void) {
+    uintptr_t t = nova_ghostty_create(20, 4, 0); assert(t);
+    uint8_t reply[16];
+    nova_ghostty_shell_focus(t, 0);
+    feed(t, "\x1b[?100");
+    assert(!nova_ghostty_drain_pty(t, reply, sizeof(reply)));
+    feed(t, "4h");
+    nova_ghostty_shell_focus(t, 0);
+    feed(t, "background output");
+    assert(nova_ghostty_drain_pty(t, reply, sizeof(reply)) == 3 && !memcmp(reply, "\x1b[O", 3));
+    nova_ghostty_shell_focus(t, 1);
+    nova_ghostty_shell_focus(t, 1);
+    assert(nova_ghostty_drain_pty(t, reply, sizeof(reply)) == 3 && !memcmp(reply, "\x1b[I", 3));
+    feed(t, "\x1b[?1004l");
+    nova_ghostty_shell_focus(t, 0);
+    nova_ghostty_shell_focus(t, 1);
+    assert(!nova_ghostty_drain_pty(t, reply, sizeof(reply)));
+    feed(t, "\x1b[?1004h");
+    nova_ghostty_reset_shell_focus(t);
+    nova_ghostty_shell_focus(t, 0);
+    assert(!nova_ghostty_drain_pty(t, reply, sizeof(reply)));
+    nova_ghostty_destroy(t);
+}
+static void shell_metadata(void) {
+    uintptr_t t = nova_ghostty_create(20, 4, 0); assert(t);
+    NovaTerminalMetadata meta;
+    NovaProgramStatus reports[3];
+    nova_ghostty_watch_programs(t);
+    feed(t, "ordinary output\x1b]2;fir");
+    assert(!nova_ghostty_take_metadata(t, &meta));
+    feed(t, "st\x1b\\\x1b]9;4;1;4");
+    assert(nova_ghostty_take_metadata(t, &meta));
+    assert(meta.title.length == 5 && !memcmp(meta.title.bytes, "first", 5));
+    assert(meta.progress == 0 && meta.percent == -1);
+    feed(t, "2\a\x1b]7501;state=working:id=one:progress=7\a\x1b]7501;state=do");
+    assert(nova_ghostty_take_metadata(t, &meta) && meta.progress == 1 && meta.percent == 42);
+    feed(t, "ne:id=one\a\x1b]0;second\a\x1b]7501;state=blocked:id=two:title=UGxhbg==:msg=U2VjcmV0\a\x1b]2;\a");
+    assert(nova_ghostty_take_programs(t, reports, 3) == 3);
+    assert(reports[0].percent == 7);
+    assert(reports[1].title.length == 5 && !memcmp(reports[1].title.bytes, "first", 5));
+    assert(reports[2].title.length == 4 && !memcmp(reports[2].title.bytes, "Plan", 4));
+    assert(nova_ghostty_take_metadata(t, &meta) && !meta.title.length && meta.percent == 42);
+    assert(!nova_ghostty_take_metadata(t, &meta));
+    feed(t, "\x1b]0;new\a\x1b]9;4;4;50\a");
+    assert(nova_ghostty_take_metadata(t, &meta) && meta.title.length == 3 && meta.progress == 4 && meta.percent == 50);
+    feed(t, "\x1b" "c");
+    assert(nova_ghostty_take_metadata(t, &meta) && !meta.title.length && !meta.progress && meta.percent == -1);
+    feed(t, "\x1b]2;old\a\x1b]9;4;1;33\a\x1b]7501;state=working\a\x1b]2;partial");
+    nova_ghostty_watch_programs(t);
+    feed(t, " continued\a");
+    assert(!nova_ghostty_take_metadata(t, &meta));
+    uint8_t reply[16];
+    assert(!nova_ghostty_drain_pty(t, reply, sizeof(reply)));
+    feed(t, "\x1b]7501;state=done\a\x1b]9;4;2\a");
+    assert(nova_ghostty_take_programs(t, reports, 3) == 1 && !reports[0].title.length);
+    assert(nova_ghostty_take_metadata(t, &meta) && !meta.title.length && meta.progress == 2 && meta.percent == -1);
+    nova_ghostty_destroy(t);
+}
+static NovaSearchResult find_text(uintptr_t t, const char *query, int direction,
+                                  NovaSearchSpan *spans, size_t capacity) {
+    NovaSearchResult result;
+    unsigned attempts = 0;
+    uint8_t status;
+    do {
+        status = nova_ghostty_search(t, (const uint8_t *)query, strlen(query), direction, &result, spans, capacity);
+    } while (status == 2 && ++attempts < 1024);
+    assert(status == 1 && result.current <= result.total && result.count <= capacity);
+    size_t len;
+    uint8_t *p = frame(t, 0, &len);
+    assert(result.frame_revision == u64(p + 8));
+    for (size_t i = 0; i < result.count; ++i) {
+        assert(spans[i].row < u32(p + 28));
+        assert(spans[i].start < spans[i].end && spans[i].end <= u32(p + 24));
+    }
+    free(p);
+    return result;
+}
+
+static void terminal_search(void) {
+    NovaSearchSpan spans[8];
+    uintptr_t t = nova_ghostty_create(20, 3, 10000); assert(t);
+    feed(t, "token one\r\nblank\r\ntoken two\r\nblank\r\nTOKEN last");
+    NovaSearchResult r = find_text(t, "token", 0, spans, 8);
+    assert(r.total == 3 && r.current == 1 && r.count == 2 && !r.revision);
+    assert(spans[0].current && spans[0].row == 2 && !spans[0].start && spans[0].end == 5);
+    assert(!spans[1].current && spans[1].row == 0);
+    uint64_t revision = r.frame_revision;
+    r = find_text(t, "token", 1, spans, 1);
+    assert(r.current == 2 && r.count == 1 && spans[0].current && r.frame_revision == revision);
+    r = find_text(t, "token", 1, spans, 8);
+    assert(r.current == 3 && r.revision && r.frame_revision > revision);
+    char text[32]; first_row(t, text, sizeof(text)); assert(!strncmp(text, "token one", 9));
+    assert(nova_ghostty_scroll_to_bottom(t));
+    r = find_text(t, "token", 0, spans, 8);
+    assert(r.current == 3 && !r.revision && r.count == 2 && !spans[0].current && !spans[1].current);
+    r = find_text(t, "token", 1, spans, 8);
+    assert(r.current == 1 && !r.revision);
+    r = find_text(t, "token", -1, spans, 8);
+    assert(r.current == 3 && r.revision);
+    r = find_text(t, "last", 0, spans, 8);
+    assert(r.current == 1 && r.total == 1 && r.revision);
+    feed(t, "\x1b[?2026h\r\x1b[2Kpartial");
+    assert(nova_ghostty_search(t, (const uint8_t *)"partial", 7, 0, &r, spans, 8) == 2 && !r.count);
+    assert(nova_ghostty_search(t, NULL, 0, 0, &r, NULL, 0) == 1);
+    feed(t, "\r\x1b[2Kcomplete\x1b[?2026l");
+    r = find_text(t, "partial", 0, spans, 8);
+    assert(!r.total && !r.count && !r.current);
+    r = find_text(t, "complete", 0, NULL, 0);
+    assert(r.total == 1 && !r.count);
+    uint8_t reply[16];
+    assert(!nova_ghostty_drain_pty(t, reply, sizeof(reply)));
+    nova_ghostty_destroy(t);
+
+    // Herdr's host-owned history and alternate screens include the very
+    // first cell. Verify wide characters and a soft-wrapped result too.
+    for (unsigned history = 0; history <= 1; ++history) {
+        t = nova_ghostty_create_bounded(8, 4, history * 2000); assert(t);
+        if (history) feed(t, "\x1b[?1049h\x1b[H");
+        feed(t, "猫ABCDxyZ\r\n猫下猫");
+        r = find_text(t, "猫", 0, spans, 8);
+        assert(r.total == 3 && r.count == 3 && spans[0].row == 2 && spans[0].start == 4 && spans[0].end == 6);
+        r = find_text(t, "猫", -1, spans, 1);
+        assert(r.current == 3 && !r.revision && !spans[0].row && !spans[0].start && spans[0].end == 2);
+        r = find_text(t, "xyZ", 0, spans, 8);
+        assert(r.total == 1 && r.count == 2 && spans[0].current && spans[1].current);
+        assert(spans[0].start == 6 && spans[0].end == 8 && spans[1].row == 1 && spans[1].end == 1);
+        feed(t, "\x1b[H\x1b[2J");
+        r = find_text(t, "xyZ", 0, spans, 8);
+        assert(!r.total && !r.count && !r.current);
+        nova_ghostty_destroy(t);
+    }
+
+    t = nova_ghostty_create(8, 3, 10000); assert(t);
+    feed(t, "xBCDEFGHIJK");
+    r = find_text(t, "x", 0, spans, 1);
+    assert(r.total == 1 && r.count == 1 && !spans[0].start && !spans[0].row);
+    r = find_text(t, "ghijk", 0, spans, 8);
+    assert(r.count == 2 && spans[0].start == 6 && spans[1].end == 3);
+    assert(nova_ghostty_resize(t, 20, 4, 8, 16));
+    r = find_text(t, "ghijk", 0, spans, 8);
+    assert(r.total == 1 && r.count == 1 && spans[0].start == 6 && spans[0].end == 11);
+    for (size_t i = 0; i < 7500; ++i) feed(t, "\r\nmiddle");
+    r = find_text(t, "x", 0, spans, 8);
+    assert(r.total == 1 && r.count == 1 && r.revision && !spans[0].start && !spans[0].row);
+    r = find_text(t, "middle", -1, spans, 8);
+    assert(r.total == 7500 && r.current == 7500 && spans[0].current);
+    r = find_text(t, "middle", 1, spans, 8);
+    assert(r.current == 1 && r.revision);
+    nova_ghostty_destroy(t);
+}
+
 int main(void) {
+    terminal_search();
+    modified_keys();
+    shell_focus();
+    shell_metadata();
     uintptr_t t = nova_ghostty_create(20, 4, 10000); assert(t);
+    nova_ghostty_watch_programs(t);
+    NovaProgramStatus reports[64];
+    feed(t, "\x1b]7501;state=wor");
+    assert(!nova_ghostty_take_programs(t, reports, 64));
+    feed(t, "king:id=job\a\x1b]7501;state=blocked:id=job:kind=auth\x1b\\");
+    assert(nova_ghostty_take_programs(t, reports, 64) == 2);
+    assert(reports[0].state == 1 && reports[1].state == 3 && reports[1].kind == 3);
+    assert(reports[1].length == 3 && !memcmp(reports[1].id, "job", 3));
+    feed(t, "\x1b]7501;?\a\x1b]7501;state=invalid\a");
+    assert(!nova_ghostty_take_programs(t, reports, 64));
+    for (int i = 0; i < 200; i++) feed(t, "\x1b]7501;state=working\a");
+    assert(nova_ghostty_take_programs(t, reports, 64) == 64);
     feed(t, "READY");
     size_t length; uint8_t *full = frame(t, 0, &length);
     uint64_t revision = u64(full+8);

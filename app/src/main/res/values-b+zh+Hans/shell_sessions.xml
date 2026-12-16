@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shell_startup">SSH 终端会话</string>
+    <string name="shell_startup_help">打开标签页时选择远程会话。从远程会话分离后，将在当前标签页中返回 Shell。</string>
+    <string name="shell_detect">检测 %1$s 会话</string>
+    <string name="shell_herdr_tui">Herdr TUI</string>
+    <string name="shell_path">%1$s 可执行文件</string>
+    <string name="shell_path_hint">留空以自动查找。</string>
+    <string name="shell_path_invalid">请输入主机上的绝对路径，或留空。</string>
+    <string name="shell_opening">正在打开会话…</string>
+    <string name="shell_choose">选择 SSH 会话</string>
+    <string name="shell_plain">普通 Shell</string>
+    <string name="shell_new_action">新建会话</string>
+    <string name="shell_attach">使用 %1$s 连接</string>
+    <string name="shell_new">新建 %1$s 会话</string>
+    <string name="shell_provider_sessions">%1$s 会话</string>
+    <string name="shell_provider_count">%1$s (%2$d)</string>
+    <string name="shell_empty">没有正在运行的 %1$s 会话。</string>
+    <string name="shell_unavailable">没有可用的会话工具。</string>
+    <string name="shell_invalid">请选择其他会话名称。</string>
+    <string name="shell_duplicate">此会话名称已被使用。</string>
+    <string name="shell_missing">上次的会话不可用。请选择其他会话或打开普通 Shell。</string>
+    <string name="shell_create_failed">无法确认是否已创建。请先检查远程会话，再重试。</string>
+    <string name="shell_attach_failed">无法连接。请选择其他会话或打开普通 Shell。</string>
+    <string name="shell_tmux_name_hint">最多 256 字节。请勿使用英文句点、冒号或反斜杠。</string>
+    <string name="shell_herdr_name_hint">最多 64 个字符，可使用英文字母、数字、英文句点、连字符或下划线。</string>
+</resources>

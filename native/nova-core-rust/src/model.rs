@@ -26,6 +26,12 @@ pub struct StartRequest {
     pub terminal_theme: Option<TerminalThemeConfig>,
     pub authentication: Authentication,
     #[serde(default)]
+    pub shell_options: Option<ShellOptions>,
+    #[serde(default)]
+    pub herdr_core: bool,
+    #[serde(default)]
+    pub herdr_tui_upload: Option<crate::sftp::HerdrTuiUpload>,
+    #[serde(default)]
     pub herdr_executable: String,
     #[serde(default)]
     pub herdr_session_name: Option<String>,
@@ -33,6 +39,31 @@ pub struct StartRequest {
     pub herdr_improve_text_contrast: bool,
     #[serde(default = "default_enabled")]
     pub herdr_focused: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ShellOptions {
+    pub tmux: bool,
+    pub herdr: bool,
+    pub tmux_path: String,
+    pub herdr_path: String,
+    pub resume: Option<ShellTarget>,
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShellTool {
+    Plain,
+    Tmux,
+    Herdr,
+}
+
+// Reconnection is always an attachment. Creation is a separate, explicit command.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ShellTarget {
+    pub tool: ShellTool,
+    pub name: String,
 }
 
 fn default_enabled() -> bool {
@@ -63,6 +94,13 @@ impl StartRequest {
             .is_none_or(|fingerprint| fingerprint.starts_with("SHA256:"))
         {
             return Err("host key must be an SHA256 fingerprint");
+        }
+        if self
+            .herdr_tui_upload
+            .as_ref()
+            .is_some_and(|upload| self.expected_host_key.is_none() || !upload.valid())
+        {
+            return Err("invalid Herdr file transfer request");
         }
         Ok(())
     }
@@ -108,6 +146,8 @@ pub enum Command {
     Input {
         base64: String,
         #[serde(default)]
+        shell_epoch: u64,
+        #[serde(default)]
         herdr_target_epoch: Option<u64>,
     },
     Resize {
@@ -121,6 +161,10 @@ pub enum Command {
     TerminalScroll {
         rows: i32,
     },
+    ShellFocus {
+        focused: bool,
+        shell_epoch: u64,
+    },
     TerminalTheme {
         foreground: u32,
         background: u32,
@@ -128,9 +172,27 @@ pub enum Command {
         ansi: Vec<u32>,
     },
     Close,
+    ShellSelect {
+        tool: ShellTool,
+        name: String,
+        create: bool,
+    },
     HerdrAttach {
         session_name: String,
     },
+    HerdrCoreAttach(crate::herdr_core::Attach),
+    HerdrCoreCreate(crate::herdr_core::Creation),
+    #[serde(rename_all = "camelCase")]
+    HerdrCoreUploadCancel {
+        request_id: u64,
+    },
+    #[serde(skip)]
+    HerdrCoreUpload {
+        metadata: crate::herdr_core::Upload,
+        fd: std::os::fd::OwnedFd,
+    },
+    #[serde(skip)]
+    HerdrTuiUpload(OwnedFd),
     HerdrResume,
     HerdrProbe {
         nonce: String,

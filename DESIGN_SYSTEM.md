@@ -89,6 +89,51 @@ fills from reappearing in browser controls and dialogs.
 
 ## Component patterns
 
+### Compact sheet actions
+
+Use [`NovaSheetActions` and `NovaSheetButton`](app/src/main/java/cc/galaxnet/novascale/ui/NovaButtons.kt)
+for one or two persistent actions below a selectable list. The list stays
+flat and scrolls independently. Keep the standard form, dialog and destructive
+buttons for their existing roles.
+
+| `NovaSheetButtonStyle` | When to use it | Example in the SSH sheet |
+| --- | --- | --- |
+| `Tonal` | The preferred alternative to a list selection | New session when sessions exist |
+| `Neutral` | A second way to proceed | Plain shell alongside New session |
+| `Primary` | The explicit confirmation of a staged choice, or the main action when the list is empty | New session with no sessions, or Plain shell alone if no tool is available |
+
+- Put the actions directly after the list. Give each button `Modifier.weight(1f)`. The row owns the 16 dp margins and the 8 dp gap between actions. The sheet owns the navigation inset.
+- Leave out extra bottom padding on the list. The row and each button contribute 4 dp apiece to the 8 dp visible gap. The inner 4 dp belongs to the click target.
+- Use a localized label and a decorative 18 dp leading icon. Allow labels to wrap. Keep the 40 dp minimum face, 12 dp corners and at least 48 dp of interactive height. Use one click handler for the entire target.
+- Take colors from the sheet theme. Tonal uses the primary container pair. Neutral uses the light surface or dark high container, with a primary icon. Primary uses the primary fill and its contrasting foreground.
+- At rest use 1 dp of elevation. Pressing removes it and shows a ripple. Keyboard focus adds a ring. Disabled actions have no elevation.
+
+Check both themes, enlarged text, keyboard order and localized labels. Verify
+finger and mouse input at both edges and confirm the gap ignores taps. The
+[SSH picker](app/src/main/java/cc/galaxnet/novascale/terminalfeature/ShellSessionPicker.kt)
+and [its interaction checks](app/src/androidTest/java/cc/galaxnet/novascale/browser/ShellPickerUiChecks.kt)
+show the pattern.
+
+### Herdr pickers
+
+Use [HerdrPickerSheet](app/src/main/java/cc/galaxnet/novascale/herdr/HerdrPickerSheet.kt)
+for Core terminals, native TUI sessions, workspaces and agents. Fit short lists
+to their contents and let longer lists scroll above the footer. Keep at least one
+complete row usable in landscape with enlarged text.
+
+- Show the host once. Keep Refresh and Advanced in the connection header.
+  The shared free visit count opens the full rules, including reservations and
+  the reset time. Keep connection errors visible even when choices remain.
+- Core opens a terminal directly. Distinguish same-name terminals by machine
+  and ID. Announce the current selection and give each pin its own accessible
+  name. Keep the active section visible when opening from the terminal menu.
+- Core’s New terminal and TUI’s New workspace use `Tonal` beside existing
+  choices. An empty filter can still have terminals in other sections. Reserve
+  the solid creation button for an empty Core that supports creation.
+- TUI stages a session before connecting. Place `Tonal` New session before
+  `Primary` Connect. Choosing a name selects the row. Only Connect can start
+  the session. Keep name and executable fields reachable with the keyboard open.
+
 ### App shell
 
 - Android has Home, Browser, and Settings. While a webpage is open, browser
@@ -159,6 +204,12 @@ fills from reappearing in browser controls and dialogs.
 - Multiple tabs use stable user-visible names. Tap selects; long-press opens
   rename and close actions without permanently spending tab width on close
   icons.
+- Open Find from the overflow menu or Ctrl+Shift+F. Replace the header and
+  accessory with a single terminal-themed search bar. Keep the query, result
+  position, previous, next and close actions visible while the IME is open.
+  Use **Find on screen** when the host owns history. Mark the selected match
+  with a solid amber fill and dark text. Other matches use a translucent
+  tint and underline. Close or Escape returns to the terminal.
 - Both accessory rows remain visible while input is expanded. The primary row
   contains session actions, Esc, Ctl, Alt, Tab, navigation, and paste. Compact
   windows use a compact navigation icon with direction feedback, hold-to-repeat, and
@@ -172,6 +223,41 @@ fills from reappearing in browser controls and dialogs.
   discrete arrow choices retain 48 dp height. Font scaling remains enabled.
 - Terminal chrome follows the active terminal palette; controls use transparent
   or subtly tinted surfaces so content remains dominant.
+
+### Remote Desktop
+
+- Open connection setup over the selected host using the same
+  [NovaPickerSheet and NovaPickerHeader](app/src/main/java/cc/galaxnet/novascale/ui/NovaPickerSheet.kt)
+  as the Herdr pickers. Show the host once, with setup help and Close in
+  the header. Keep the address, route and Direct IP warning visible in the
+  form. Use the shared visit summary for the separate Desktop allowance.
+- Keep the form scrollable above a single `Primary` Connect action using
+  [compact sheet actions](#compact-sheet-actions). Mask passwords when the
+  sheet opens. Dismissing setup leaves the host in place. Only a connection
+  attempt takes over the screen. Return to the sheet on a retryable failure.
+- Keep Close, host identity and More visible during pinch and pan. Clip the
+  scaled picture to the viewport below the top bar. When the host advertises
+  multiple displays, add a monitor selector with the current display number.
+  Show dimensions and a checkmark in the menu. During a switch, show the
+  destination and disable remote input until a new picture is presented.
+- Float Mouse and Keyboard together in the lower right of the viewport,
+  above the IME and accessory row. Give each a 48 dp touch target, a visible
+  filled selection and an accessible checked state. Hide both in view-only mode.
+- When the keyboard leaves less than 168 dp for the viewer, place the
+  scrollable shortcuts and controls beside the title to keep the picture
+  visible. If less than 48 dp remains below the toolbar, hide the mouse and
+  its toggle temporarily. Restore the previous selection when space returns.
+- Aim with the arrow tip. Move the grip to keep the split buttons and wheel
+  clear of the dock and the target. The tip follows the picture during zoom
+  and keyboard resizing. Letterbox margins are outside the remote desktop.
+- Draw the floating mouse at 112 × 132 dp with a 20 dp arrow. Keep the
+  left button, wheel and right button targets 48 dp wide each. In a short
+  viewport above the keyboard, move the grip beside the buttons.
+- Use one compact, horizontally scrollable shortcut row. Map the host's
+  modifier labels to Windows, Option and Command, or Alt and Super. Retain
+  full accessible labels, a distinct selected state and a long press for
+  pressing the system key alone. Reset armed modifiers on dismissal or a
+  change of input target.
 
 ### Files
 

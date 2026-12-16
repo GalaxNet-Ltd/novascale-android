@@ -19,6 +19,8 @@ unsafe extern "C" {
     fn nova_ghostty_create_bounded(columns: u32, rows: u32, max_scrollback: u32) -> usize;
     fn nova_ghostty_destroy(handle: usize);
     fn nova_ghostty_write(handle: usize, data: *const u8, data_len: usize) -> u64;
+    fn nova_ghostty_shell_focus(handle: usize, focused: u8);
+    fn nova_ghostty_reset_shell_focus(handle: usize);
     fn nova_ghostty_resize(
         handle: usize,
         columns: u32,
@@ -37,6 +39,16 @@ unsafe extern "C" {
         ansi_len: usize,
     ) -> u64;
     fn nova_ghostty_take_clipboard(handle: usize, output: *mut u8, capacity: usize) -> usize;
+    fn nova_ghostty_watch_programs(handle: usize);
+    fn nova_ghostty_take_metadata(
+        handle: usize,
+        output: *mut crate::terminal_metadata::RawMetadata,
+    ) -> u8;
+    fn nova_ghostty_take_programs(
+        handle: usize,
+        output: *mut crate::program_status::Captured,
+        capacity: usize,
+    ) -> usize;
     fn nova_ghostty_drain_pty(handle: usize, output: *mut u8, capacity: usize) -> usize;
     fn nova_ghostty_snapshot(handle: usize, known_revision: u64, out_size: *mut usize)
     -> *const u8;
@@ -54,6 +66,7 @@ unsafe extern "C" {
 #[derive(Debug)]
 pub struct TerminalState {
     handle: usize,
+    search: crate::terminal_search::Search,
 }
 
 #[cfg(feature = "ghostty")]
@@ -74,9 +87,23 @@ impl TerminalState {
         (handle != 0).then(|| Self::from_handle(handle, theme))
     }
 
+    pub fn try_new_herdr_core(
+        columns: u32,
+        rows: u32,
+        theme: Option<&TerminalThemeConfig>,
+    ) -> Option<Self> {
+        // Core sends a history prefix followed by a live VT stream. Keep its
+        // local scrollback in the same bounded Ghostty allocator as the viewer.
+        let handle = unsafe { nova_ghostty_create_bounded(columns, rows, 2_000) };
+        (handle != 0).then(|| Self::from_handle(handle, theme))
+    }
+
     fn from_handle(handle: usize, theme: Option<&TerminalThemeConfig>) -> Self {
         assert_ne!(handle, 0, "libghostty-vt terminal initialization failed");
-        let mut state = Self { handle };
+        let mut state = Self {
+            handle,
+            search: Default::default(),
+        };
         if let Some(theme) = theme {
             state.set_theme(theme);
         }
@@ -203,6 +230,14 @@ impl TerminalState {
         theme: Option<&TerminalThemeConfig>,
     ) -> Option<Self> {
         Some(Self::new(columns, rows, theme))
+    }
+
+    pub fn try_new_herdr_core(
+        columns: u32,
+        rows: u32,
+        theme: Option<&TerminalThemeConfig>,
+    ) -> Option<Self> {
+        Self::try_new_herdr(columns, rows, theme)
     }
 
     pub fn resize(&mut self, columns: u32, rows: u32) -> u64 {
@@ -352,7 +387,9 @@ fn put_i32(output: &mut [u8], offset: usize, value: i32) {
     output[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
 }
 
-#[cfg(test)]
+// These checks read the fallback renderer's fixed-size cells. The Ghostty
+// feature uses the incremental frame ABI exercised in frame_test.c.
+#[cfg(all(test, not(feature = "ghostty")))]
 mod tests {
     use super::*;
 
@@ -404,6 +441,66 @@ mod tests {
 }
 
 impl TerminalState {
+    pub fn find_text(&mut self, owner: u64, query: &str, direction: i32) -> (u64, Vec<u8>) {
+        #[cfg(feature = "ghostty")]
+        {
+            self.search.run(self.handle, owner, query, direction)
+        }
+        #[cfg(not(feature = "ghostty"))]
+        {
+            let _ = (owner, query, direction);
+            (0, Vec::new())
+        }
+    }
+
+    pub fn shell_focus(&mut self, focused: bool) -> Vec<u8> {
+        #[cfg(feature = "ghostty")]
+        unsafe {
+            nova_ghostty_shell_focus(self.handle, u8::from(focused))
+        };
+        #[cfg(not(feature = "ghostty"))]
+        let _ = focused;
+        self.drain_pty_writes()
+    }
+
+    pub fn reset_shell_focus(&mut self) {
+        #[cfg(feature = "ghostty")]
+        unsafe {
+            nova_ghostty_reset_shell_focus(self.handle)
+        };
+    }
+
+    pub fn watch_programs(&mut self) {
+        #[cfg(feature = "ghostty")]
+        unsafe {
+            nova_ghostty_watch_programs(self.handle)
+        };
+    }
+
+    pub fn take_metadata(&mut self, output: &mut crate::terminal_metadata::RawMetadata) -> bool {
+        #[cfg(feature = "ghostty")]
+        unsafe {
+            nova_ghostty_take_metadata(self.handle, output) != 0
+        }
+        #[cfg(not(feature = "ghostty"))]
+        {
+            let _ = output;
+            false
+        }
+    }
+
+    pub fn take_programs(&mut self, reports: &mut [crate::program_status::Captured]) -> usize {
+        #[cfg(feature = "ghostty")]
+        unsafe {
+            nova_ghostty_take_programs(self.handle, reports.as_mut_ptr(), reports.len())
+        }
+        #[cfg(not(feature = "ghostty"))]
+        {
+            let _ = reports;
+            0
+        }
+    }
+
     pub fn take_clipboard(&mut self) -> Option<String> {
         #[cfg(feature = "ghostty")]
         {

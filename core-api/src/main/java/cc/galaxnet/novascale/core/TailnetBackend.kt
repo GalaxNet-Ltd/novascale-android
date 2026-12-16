@@ -27,6 +27,13 @@ interface TailnetBackend : AutoCloseable {
 
     suspend fun ping(address: String): TailnetPingResult
 
+    /** User-initiated diagnostics. Only a verified peer may receive an in-tunnel probe. */
+    suspend fun pingPeer(
+        address: String,
+        expectedNodeKeyDigest: String?,
+        probeHandshake: Boolean,
+    ): TailnetPingResult = ping(address).copy(wireGuardHandshake = null)
+
     suspend fun dial(destination: TailnetDestination): DialedStream
 
     fun cancelDial(connectionId: String)
@@ -104,6 +111,7 @@ data class TailnetPeer(
     val online: Boolean,
     val sshAvailable: Boolean,
     val os: String? = null,
+    val nodeKeyDigest: String? = null,
 )
 
 enum class TailnetConnectionPath {
@@ -115,6 +123,12 @@ enum class TailnetConnectionPath {
 enum class TailnetPingFailure {
     TIMEOUT,
     UNREACHABLE,
+}
+
+/** The active peer tunnel at sampling time, independent of the discovery route and SSH. */
+enum class TailnetWireGuardHandshake {
+    HYBRID_POST_QUANTUM,
+    CLASSIC,
 }
 
 /**
@@ -131,6 +145,8 @@ data class TailnetPingResult(
     val directEndpoint: String? = null,
     val relayRegion: String? = null,
     val peerRelayEndpoint: String? = null,
+    /** Null when the node has no current session or cannot report its protocol. */
+    val wireGuardHandshake: TailnetWireGuardHandshake? = null,
 ) {
     init {
         require(address.isNotBlank())
@@ -139,6 +155,7 @@ data class TailnetPingResult(
         require(directEndpoint == null || path == TailnetConnectionPath.DIRECT)
         require(relayRegion == null || path == TailnetConnectionPath.DERP_RELAY)
         require(peerRelayEndpoint == null || path == TailnetConnectionPath.PEER_RELAY)
+        require(wireGuardHandshake == null || failure == null)
     }
 
     val isReachable: Boolean

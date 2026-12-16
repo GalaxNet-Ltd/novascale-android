@@ -1194,6 +1194,7 @@ dependencies = [
  "crossterm",
  "jni",
  "ratatui",
+ "ring",
  "russh",
  "russh-sftp",
  "serde",

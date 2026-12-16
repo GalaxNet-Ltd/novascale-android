@@ -7,20 +7,26 @@ NovaScale embeds Tailscale through its own Go package in
 ## Pinned module
 
 - Source: <https://github.com/tailscale/tailscale>
-- Module: `tailscale.com v1.102.4` (stable channel verified 2026-09-21)
-- Tag commit: `bbcd7d1fc2054b9189ebc1531acf74bd880ca0c8`
-- Module checksum: `h1:FcAkb7MgfFFUIUASg18Mv5cAiraxb+eMgOQaOKqKyPo=`
-- go.mod checksum: `h1:47bv91Xbg4K1p5wti7F1dmKvUVWV5BXF78d9EWJ+d6c=`
-- NovaScale compiler: standard Go `1.26.6`, pinned in `native/nova-tailnet-go/go.toolchain`; matches the release's Go requirement
-- Upstream Tailscale compiler-fork reference: `7275f792d406d3c386cc807937a45a4a7b699d42` from the release's `go.toolchain.rev` (recorded for comparison; NovaScale uses the standard compiler above)
+- Module: [`tailscale.com v1.106.5`](https://github.com/tailscale/tailscale/releases/tag/v1.106.5) (stable release verified 2026-12-15)
+- Tag commit: `9427c4b5d01e9f0374794cfa58dd3afd987f617a`
+- Module checksum: `h1:gdgv24eEpaeoQ2ci/7XSUnz8lOBNN0Up/dxq5C3yo0s=`
+- go.mod checksum: `h1:6EuGRqNJEPb8kqgFOFPWRc+/kOBZBMjOl/ita8NATWo=`
+- NovaScale compiler: standard Go `1.27.4`, pinned in `native/nova-tailnet-go/go.toolchain`
+- Upstream Tailscale compiler-fork reference: `ee691292343f9e120054d09de48b27f42af2af6c` from the release's `go.toolchain.rev`
 - AAR build: `ts_omit_cachenetmap`, `android/arm64,android/amd64`, API 28, external linking with `max-page-size=16384`
 - Generated compiler/module/input/AAR checksums: `app/libs/nova-tailnet.aar.buildinfo.txt`, emitted by `scripts/build-tailnet-aar.sh`
-- License: BSD-3-Clause; see `LICENSE`
+- License: BSD-3-Clause, see `LICENSE.tailscale`
 - Use: `tsnet.Server`, LocalAPI/IPN state, peer discovery, and tailnet dialing
 - Modifications: none to upstream module source
 
 The module is resolved by Go modules and is not vendored in this repository.
 `go.mod` and `go.sum` are the release inputs.
+
+The release uses [Tailscale's WireGuard Go implementation](https://github.com/tailscale/wireguard-go/tree/5d2f71d368893e2a40c8e58ebedce5ebc42d0d00)
+at `v0.0.0-20261204003109-5d2f71d36889` (MIT, see `LICENSE.wireguard-go`).
+Only the current [peer protocol](https://pkg.go.dev/tailscale.com@v1.106.5/ipn/ipnstate#PeerStatus)
+can identify the handshake. A disco ping can succeed without a current
+WireGuard session. Historical protocol values are excluded.
 
 ## Android integration reference
 
@@ -58,3 +64,6 @@ When updating Tailscale:
 3. Verify 16 KiB ELF segment alignment and APK packaging.
 4. Smoke-test fresh interactive login, persisted login, peer discovery,
    tailnet dialing, network changes, logout, and custom control URLs on device.
+5. Compare Ping with the current WireGuard session on hybrid and classic
+   peers while sending traffic. Confirm that an idle session, a failed ping
+   or a missing status cannot report a hybrid handshake.

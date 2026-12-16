@@ -1,0 +1,5 @@
+<resources>
+    <string name="terminal_command_running">Command in progress</string>
+    <string name="terminal_command_paused">Command paused</string>
+    <string name="terminal_command_error">Command error</string>
+</resources>

@@ -43,11 +43,14 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
     private val pointer = TerminalTouch(this)
     private val overlay = Paint(Paint.ANTI_ALIAS_FLAG)
     private var frame: TerminalRenderSnapshot? = null
+    private var findRequest: (() -> Unit)? = null
+    private var finding = false
+    private var matches: TerminalFindResult? = null
     private var typeface = Typeface.MONOSPACE
     internal var fontSizeSp = 8f
         private set
     internal val cellHeight get() = fonts.cellHeight
-    internal val mouseTracking get() = TerminalMouse.enabled(frame?.mouseFlags ?: 0)
+    internal val mouseTracking get() = !finding && TerminalMouse.enabled(frame?.mouseFlags ?: 0)
     private var cursorColor: Int? = null
     private var cursorShape: CursorShape? = null
     private var selectionColor = 0xff3465a4.toInt()
@@ -58,6 +61,7 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
     private var dragAnchor = false
     private var actionMode: ActionMode? = null
     private var input: ((ByteArray) -> Unit)? = null
+    private var clipboardPaste: ((ClipData) -> CharSequence?)? = null
     private var resize: ((Int, Int) -> Unit)? = null
     private var resizePixels: ((Int, Int, Int, Int) -> Unit)? = null
     private var localScroll: ((Int) -> Unit)? = null
@@ -106,7 +110,8 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
     fun setTerminalCallbacks(onInput: ((ByteArray) -> Unit)?, onResize: ((Int, Int) -> Unit)?,
         resizeToken: Any? = null, onResizePixels: ((Int, Int, Int, Int) -> Unit)? = null,
         onScroll: ((Int) -> Unit)? = null, onModifiersConsumed: (() -> Unit)? = null,
-        onRemoteScroll: ((ByteArray) -> Unit)? = null, inputToken: Any? = resizeToken) {
+        onRemoteScroll: ((ByteArray) -> Unit)? = null, inputToken: Any? = resizeToken,
+        onClipboardPaste: ((ClipData) -> CharSequence?)? = null) {
         val inputChanged = inputBinding != inputToken || input == null && onInput != null
         if (inputChanged || onInput == null) {
             pointer.cancel()
@@ -118,6 +123,7 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         if (binding != resizeToken) { lastGeometry = null; binding = resizeToken }
         if (resize == null && onResize != null || resizePixels == null && onResizePixels != null) lastGeometry = null
         input = onInput; resize = onResize; resizePixels = onResizePixels
+        clipboardPaste = onClipboardPaste
         localScroll = onScroll; remoteScroll = onRemoteScroll; modifiersConsumed = onModifiersConsumed
         deliverGeometry()
         if (inputChanged) restartInputIfFocused()
@@ -129,6 +135,24 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         val resetEditor = next != oneShot && (control || alt) && connection?.commitBeforeShortcut() == true
         oneShot = next
         if (resetEditor) resetImeEditor()
+    }
+    /** Keep Find outside the row caches. It never becomes terminal or clipboard input. */
+    fun setFindMode(active: Boolean, result: TerminalFindResult?, onFind: (() -> Unit)?) {
+        findRequest = onFind
+        if (finding == active && matches === result) return
+        if (active != finding) {
+            if (active) {
+                pointer.cancel()
+                connection?.cancel()
+                connection = null
+                clearSelection()
+            }
+            finding = active
+            isFocusableInTouchMode = !active
+            isFocusable = !active
+        }
+        matches = result
+        postInvalidateOnAnimation()
     }
     fun setWindowFocusGainedListener(listener: (() -> Unit)?) { windowFocused = listener }
     fun setTextSizeChangedListener(listener: ((Float) -> Unit)?) { sizeChanged = listener }
@@ -171,6 +195,7 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
 
     fun requestTerminalInput(showSoftwareKeyboard: Boolean? = null) {
+        if (finding) return
         requestFocus()
         if (showSoftwareKeyboard ?: shouldRequestSoftwareKeyboard(hasHardwareKeyboard())) {
             post { if (isAttachedToWindow && hasFocus()) context.getSystemService(InputMethodManager::class.java)
@@ -210,6 +235,10 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         if (consumeOneShot) consumeModifiers()
     }
     internal fun inputKey(code: Int, event: KeyEvent): Boolean {
+        if (finding) return true
+        if (code == KeyEvent.KEYCODE_F && event.isCtrlPressed && event.isShiftPressed && !event.isAltPressed) {
+            findRequest?.let { if (event.repeatCount == 0) it(); return true }
+        }
         if (KeyEvent.isModifierKey(code)) return true
         if (event.isCtrlPressed && event.isShiftPressed && code == KeyEvent.KEYCODE_C && anchor != null) return editAction(android.R.id.copy)
         if (event.isCtrlPressed && event.isShiftPressed && code == KeyEvent.KEYCODE_V || event.isShiftPressed && code == KeyEvent.KEYCODE_INSERT) return pasteFromClipboard()
@@ -256,16 +285,27 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         if (event.isCtrlPressed || event.isAltPressed) inputKey(keyCode, event) || super.onKeyShortcut(keyCode, event)
         else super.onKeyShortcut(keyCode, event)
     private fun consumeModifiers() { oneShot = TerminalKeyModifiers(); modifiersConsumed?.invoke() }
-    private fun send(bytes: ByteArray) { if (bytes.isNotEmpty()) input?.invoke(bytes) }
+    private fun send(bytes: ByteArray) { if (!finding && bytes.isNotEmpty()) input?.invoke(bytes) }
 
-    fun pasteFromClipboard(): Boolean {
+    fun pasteFromClipboard(handler: ((ClipData) -> CharSequence?)? = clipboardPaste): Boolean {
+        if (finding) return false
         if (!hasFocus()) requestTerminalInput(false)
-        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return false
+        val clip = try { context.getSystemService(ClipboardManager::class.java).primaryClip }
+            catch (_: SecurityException) { null } ?: return false
         if (clip.itemCount == 0) return false
-        val text = clip.getItemAt(0).coerceToText(context)?.toString() ?: return false
+        // A rich-content consumer can handle a clip without emitting terminal input.
+        // Never fall back to sending the URI of a consumed image as text.
+        val text = if (handler == null) clip.getItemAt(0).coerceToText(context)?.toString() ?: return false
+            else handler(clip)?.toString() ?: return true
+        return pasteText(text) { send(it); true }
+    }
+
+    /** Paste supplied text through the displayed terminal's current paste mode without reading the clipboard. */
+    fun pasteText(text: String, submit: (ByteArray) -> Boolean): Boolean {
         val normalized = text.replace("\r\n", "\n").replace('\n', '\r')
         val value = if (frame?.bracketedPasteEnabled == true) "\u001b[200~$normalized\u001b[201~" else normalized
-        clearSelection(); send(value.toByteArray()); consumeModifiers(); return true
+        if (!submit(value.toByteArray())) return false
+        clearSelection(); consumeModifiers(); return true
     }
     fun copyRemoteText(text: String) {
         if (hasFocus()) context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Terminal", text))
@@ -299,6 +339,10 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         if (count == 0) return
         clearSelection()
         val cell = cell(x, y) ?: return
+        if (finding) {
+            localScroll?.invoke(count)
+            return
+        }
         val remote = remoteScroll
         if (remote != null || mouseTracking) {
             val bytes = TerminalMouse.encode(if (remote != null) 4 or 16 else frame?.mouseFlags ?: 0,
@@ -390,6 +434,30 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
             drawTerminal(canvas, snapshot)
         } finally { canvas.restoreToCount(saved) }
     }
+    private fun drawFindMatches(canvas: Canvas, snapshot: TerminalRenderSnapshot) {
+        val highlights = matches?.takeIf { it.frameRevision == snapshot.frameRevision } ?: return
+        for (span in highlights.spans) {
+            if (span.row >= snapshot.rowCount || span.end > snapshot.columns) continue
+            val left = span.start * fonts.cellWidth
+            val right = span.end * fonts.cellWidth
+            val top = span.row * fonts.cellHeight
+            val bottom = top + fonts.cellHeight
+            if (span.selected) {
+                // Redraw the selected text for contrast even over custom ANSI backgrounds.
+                overlay.color = 0xffffd166.toInt()
+                canvas.drawRect(left, top, right, bottom, overlay)
+                val save = canvas.save()
+                canvas.clipRect(left, top, right, bottom)
+                renderer.text(canvas, snapshot, 0xff211807.toInt(), span.row)
+                canvas.restoreToCount(save)
+            } else {
+                overlay.color = 0x60ffb733
+                canvas.drawRect(left, top, right, bottom, overlay)
+                overlay.color = 0xffeea011.toInt()
+                canvas.drawRect(left, bottom - resources.displayMetrics.density, right, bottom, overlay)
+            }
+        }
+    }
     private fun drawTerminal(canvas: Canvas, snapshot: TerminalRenderSnapshot) {
         images.submit(snapshot.images)
         canvas.drawColor(snapshot.defaultBackgroundArgb)
@@ -398,6 +466,7 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         images.draw(canvas, snapshot.images, fonts.cellWidth, fonts.cellHeight, -1073741824, -1)
         renderer.text(canvas, snapshot)
         images.draw(canvas, snapshot.images, fonts.cellWidth, fonts.cellHeight, 0, Int.MAX_VALUE)
+        if (finding) drawFindMatches(canvas, snapshot)
         selectionBounds()?.let { (start, end) ->
             for (row in start.row..end.row) {
                 val left = (if (row == start.row) start.column else 0) * fonts.cellWidth
@@ -415,7 +484,7 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
             canvas.drawCircle(start.column * fonts.cellWidth, ((start.row + 1) * fonts.cellHeight + radius).coerceAtMost(height - radius), radius, overlay)
             canvas.drawCircle((end.column + 1) * fonts.cellWidth, ((end.row + 1) * fonts.cellHeight + radius).coerceAtMost(height - radius), radius, overlay)
         }
-        snapshot.cursor?.takeIf { it.visible && anchor == null }?.let { cursor ->
+        snapshot.cursor?.takeIf { !finding && it.visible && anchor == null }?.let { cursor ->
             val left = cursor.column * fonts.cellWidth; val top = cursor.row * fonts.cellHeight
             val shape = cursorShape ?: cursor.shape
             overlay.color = snapshot.cursorColorArgb ?: cursorColor ?: snapshot.defaultForegroundArgb

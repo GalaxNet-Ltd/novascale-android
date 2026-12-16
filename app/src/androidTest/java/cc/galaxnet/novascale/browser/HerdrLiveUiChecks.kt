@@ -2,6 +2,10 @@
 package cc.galaxnet.novascale.browser
 
 import android.app.Instrumentation
+import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.InputDevice
@@ -21,8 +25,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.core.graphics.ColorUtils
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import cc.galaxnet.novascale.AppDestination
+import cc.galaxnet.novascale.HerdrAttachment
 import cc.galaxnet.novascale.NovaScaleApplication
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.herdr.HerdrController
@@ -33,14 +40,17 @@ import cc.galaxnet.novascale.terminalfeature.TerminalSettings
 import cc.galaxnet.novascale.terminalfeature.TerminalThemeCatalog
 import cc.galaxnet.novascale.ui.NovaScaleTheme
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import cc.galaxnet.novascale.billing.*
+import java.io.File
 
 /** Only used with scripts/test-herdr-native.py's private SSH/XDG fixture. */
 internal object HerdrLiveUiChecks {
     fun run(test: Instrumentation, activity: ProxyTestActivity, port: Int, fingerprint: String, executable: String, name: String, recovery: Boolean = false) {
         require(port > 0 && fingerprint.startsWith("SHA256:") && executable.isNotBlank() && name.startsWith("novascale-test-"))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val backend = (test.targetContext.applicationContext as NovaScaleApplication).tailnetBackend
+        val app = test.targetContext.applicationContext as NovaScaleApplication
+        val backend = app.tailnetBackend
         var ledger: HerdrUsageRecord? = null
         val usageClock = java.util.concurrent.atomic.AtomicLong(0)
         val paywall = PaywallManager(UnavailableBillingStore(), PurchaseVerifier { error("Fixture only") },
@@ -60,6 +70,11 @@ internal object HerdrLiveUiChecks {
         val knownHosts = KnownHostStore(test.targetContext)
         val previousKey = knownHosts.fingerprint(config)
         val showing = mutableStateOf(true)
+        val notifications = app.getSystemService(NotificationManager::class.java)
+        val checkService = recovery && notifications.areNotificationsEnabled()
+        val originalPreference = runBlocking { app.preferences.keepTerminalSessionsInBackground.first() }
+        fun serviceNotice() = notifications.activeNotifications
+            .firstOrNull { it.notification.channelId == "terminal_sessions" }?.notification
         val appearance = mutableStateOf(TerminalSettings())
         val theme = mutableStateOf(TerminalThemeCatalog.default)
         fun until(message: String, check: () -> Boolean) {
@@ -70,30 +85,30 @@ internal object HerdrLiveUiChecks {
             }
             error("Herdr live UI timed out: $message")
         }
-        fun find(label: String, unselectedAction: Boolean = false): AccessibilityNodeInfo? {
-            fun actionable(node: AccessibilityNodeInfo): Boolean {
-                var target: AccessibilityNodeInfo? = node
-                while (target != null && !target.isClickable) {
-                    if (target.isSelected || target.isChecked) return false
-                    target = target.parent
-                }
-                return target?.let { it.isEnabled && !it.isSelected && !it.isChecked } == true
-            }
-            fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        fun find(label: String, forClick: Boolean = false, unselectedAction: Boolean = false): AccessibilityNodeInfo? {
+            fun visit(node: AccessibilityNodeInfo?, action: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
                 node ?: return null
-                if (!node.refresh()) return null
-                if (node.isVisibleToUser && (node.text?.toString() == label || node.contentDescription?.toString() == label) &&
-                    (!unselectedAction || actionable(node))) return node
-                for (i in 0 until node.childCount) visit(node.getChild(i))?.let { return it }
+                // Some Android popup roots cannot refresh themselves while their
+                // visible children remain actionable. Read a new root on each pass.
+                node.refresh()
+                // Compose can reuse the same virtual IDs when reopening the picker.
+                // Use the refreshed row from this traversal instead of fetching a
+                // cached parent again for two identically named workspaces.
+                val row = if (node.isClickable) node else action
+                if (node.isVisibleToUser && (node.text?.toString() == label || node.contentDescription?.toString() == label)) {
+                    if (!forClick) return node
+                    if (row?.isEnabled == true && (!unselectedAction ||
+                            !row.isSelected && !row.isChecked && !node.isSelected && !node.isChecked)) return row
+                }
+                for (i in 0 until node.childCount) visit(node.getChild(i), row)?.let { return it }
                 return null
             }
-            return visit(test.uiAutomation.rootInActiveWindow)
+            return visit(test.uiAutomation.focusedApplicationRoot(), null)
         }
         fun click(label: String, settle: Boolean = true, unselectedAction: Boolean = false) {
             repeat(60) {
-                var node = find(label, unselectedAction)
-                while (node != null && !node.isClickable) node = node.parent
-                if (node?.isEnabled == true && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                val node = find(label, forClick = true, unselectedAction = unselectedAction)
+                if (node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) {
                     test.waitForIdleSync()
                     if (settle) Thread.sleep(200)
                     return
@@ -116,7 +131,7 @@ internal object HerdrLiveUiChecks {
                     "selected=${node.isSelected} checked=${node.isChecked} bounds=$bounds")
                 for (i in 0 until node.childCount) dump(node.getChild(i), depth + 1)
             }
-            dump(test.uiAutomation.rootInActiveWindow)
+            dump(test.uiAutomation.focusedApplicationRoot())
             java.io.File(activity.cacheDir, "round2-herdr-live-failure.txt").writeText(tree.toString())
             error("Cannot click $label; pending=${controller.state.value.actionPending}, ready=${controller.state.value.navigation.ready}, tabs=${controller.state.value.navigation.visibleTabs.map { it.label }}")
         }
@@ -127,7 +142,7 @@ internal object HerdrLiveUiChecks {
                 for (i in 0 until node.childCount) field(node.getChild(i))?.let { return it }
                 return null
             }
-            val input = field(test.uiAutomation.rootInActiveWindow) ?: error("Missing rename field")
+            val input = field(test.uiAutomation.focusedApplicationRoot()) ?: error("Missing rename field")
             check(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
             }))
@@ -187,6 +202,75 @@ internal object HerdrLiveUiChecks {
                 var focused = false
                 test.runOnMainSync { focused = terminalView().isFocused }
                 focused
+            }
+        }
+        fun uploadInputs() {
+            val folder = File(app.cacheDir, "sftp-previews/" + java.util.UUID.randomUUID())
+            check(folder.mkdirs())
+            val file = File(folder, "fixture data.bin")
+            val image = File(folder, "clipboard.png")
+            val clipboard = app.getSystemService(ClipboardManager::class.java)
+            fun receipt(): String {
+                until("SFTP receipt") { controller.uploads.state.value.let { it.path != null || it.error != null } }
+                val result = controller.uploads.state.value
+                return checkNotNull(result.path) {
+                    "Unexpected SFTP failure " + result.error?.let { app.resources.getResourceEntryName(it) }
+                }
+            }
+            fun idle() {
+                until("dismissed receipt") { controller.uploads.state.value.path == null }
+                ready()
+                focusedTerminal()
+                if (!imeVisible()) click(activity.getString(R.string.herdr_keyboard))
+                keyboardAndAccessory(true)
+                ready()
+            }
+            try {
+                file.writeBytes(ByteArray(280 * 256) { it.toByte() })
+                val bitmap = Bitmap.createBitmap(3, 2, Bitmap.Config.ARGB_8888)
+                try { image.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) } }
+                finally { bitmap.recycle() }
+                fun uri(f: File) = FileProvider.getUriForFile(app, app.packageName + ".files", f)
+                val photo = uri(image)
+                val document = uri(file)
+                val clip = ClipData.newUri(app.contentResolver, "fixture", photo)
+                test.runOnMainSync {
+                    clipboard.setPrimaryClip(clip)
+                    val target = checkNotNull(controller.uploadTarget())
+                    val stale = controller.uploads.beginPicker(target.copy(bootId = "stale"))
+                    controller.uploads.picked(stale, document)
+                    check(controller.uploads.state.value.error == R.string.herdr_core_upload_stale)
+                    controller.uploads.dismiss()
+                    val ticket = controller.uploads.beginPicker(target)
+                    controller.uploads.picked(ticket, document)
+                }
+                fun terminalText() = controller.state.value.snapshot?.accessibleText().orEmpty().filterNot { it.isWhitespace() }
+                val documentPath = receipt()
+                check(documentPath.endsWith("/fixture data.bin") && "fixturedata.bin" !in terminalText())
+                check(clipboard.primaryClip?.getItemAt(0)?.uri == photo)
+                click(activity.getString(R.string.herdr_upload_paste_path))
+                idle()
+                until("direct paste of the quoted document path") {
+                    "'${documentPath.replace(" ", "")}'" in terminalText()
+                }
+                check(clipboard.primaryClip?.getItemAt(0)?.uri == photo)
+                // The clipboard still contains the image. A new upload cannot type its
+                // URI or path until a separate user gesture explicitly requests that.
+                click(activity.getString(R.string.cd_paste))
+                val path = receipt()
+                val marker = path.substringAfterLast('/').takeLast(12)
+                check(path.endsWith(".png") && clipboard.primaryClip?.getItemAt(0)?.uri == photo)
+                click(activity.getString(R.string.copy_path))
+                idle()
+                check(clipboard.primaryClip?.getItemAt(0)?.text?.toString() == path)
+                check(marker !in terminalText() && "content://" !in terminalText())
+                click(activity.getString(R.string.cd_paste))
+                until("explicit accessory paste of the confirmed image path") { marker in terminalText() }
+            } finally {
+                clipboard.clearPrimaryClip()
+                file.delete()
+                image.delete()
+                folder.delete()
             }
         }
         fun captureKeyboard(name: String) {
@@ -285,6 +369,8 @@ internal object HerdrLiveUiChecks {
             click(activity.getString(R.string.herdr_keyboard))
             keyboardAndAccessory(true)
             ready()
+            uploadInputs()
+            check(controller.state.value.snapshotTarget?.sessionId == keyboardSession && usage.state.value.used == 1)
             // Escape starts a readline Meta chord; Ctrl+C clears it before
             // typing a command so the fixture does not invoke history search.
             click("Esc")
@@ -311,6 +397,14 @@ internal object HerdrLiveUiChecks {
                 "Foreground return started another metered visit"
             }
             if (recovery) {
+                if (checkService) {
+                    runBlocking(Dispatchers.Main) {
+                        check(app.terminalSessions.sessions.value.isEmpty() && app.herdrControllers.isEmpty())
+                        app.herdrControllers[name] = HerdrAttachment(controller, AppDestination.TerminalSettings, name)
+                    }
+                    runBlocking { app.preferences.setKeepTerminalSessionsInBackground(true) }
+                    until("foreground service for native Herdr") { serviceNotice()?.actions?.size == 1 }
+                }
                 test.runOnMainSync { controller.send("NOVA_BG_PROOF=retained\r".toByteArray(), controller.state.value.snapshotTarget) }
                 fun typeAndSee(marker: String) {
                     ready()
@@ -332,17 +426,22 @@ internal object HerdrLiveUiChecks {
                 // continuing to answer SSH keepalives. A new bridge is unaffected.
                 test.runOnMainSync { controller.send(
                     "(sleep 1; touch nova_fixture_stall; echo STALLED) &\r".toByteArray(), controller.state.value.snapshotTarget) }
-                SessionResumeUiChecks.backgroundAndResume(test, activity, backgroundMs = 10_000)
+                SessionResumeUiChecks.backgroundAndResume(test, activity, backgroundMs = 32_000)
                 until("stalled bridge replaced after foreground") {
                     controller.state.value.let { it.connected && it.snapshotTarget?.sessionId?.let { id -> id != beforeBackground } == true }
                 }
                 typeAndSee("RECOVERED")
                 val recoveredId = controller.state.value.snapshotTarget!!.sessionId
+                // Subscribe before returning. The UI can stay busy for the entire
+                // probe, so waiting for instrumentation idle first can miss it.
+                val detachDuringProbe = scope.async {
+                    controller.state.first { it.recovering && it.connected && app.terminalLifecycle.visible }
+                    showing.value = false
+                }
                 test.runOnMainSync { controller.send(
                     "(sleep 1; touch nova_fixture_stall; echo STALLED) &\r".toByteArray(), controller.state.value.snapshotTarget) }
-                SessionResumeUiChecks.backgroundAndResume(test, activity, backgroundMs = 2_500)
-                until("foreground probe started") { controller.state.value.recovering }
-                test.runOnMainSync { showing.value = false }
+                SessionResumeUiChecks.backgroundAndResume(test, activity, backgroundMs = 32_000)
+                until("detached during foreground probe") { detachDuringProbe.isCompleted && !showing.value }
                 test.waitForIdleSync()
                 Thread.sleep(6_000)
                 check(!controller.state.value.recovering && controller.state.value.connected &&
@@ -356,6 +455,17 @@ internal object HerdrLiveUiChecks {
                 typeAndSee("REATTACHED")
                 check(showing.value && controller.state.value.sessionName == name)
                 check(ledger?.visits?.keys?.single() == visitId && usage.state.value.used == 1) { "Recovery consumed another daily visit" }
+                if (checkService) {
+                    until("foreground service after reconnect") { serviceNotice()?.actions?.size == 1 }
+                    runBlocking(Dispatchers.Main) {
+                        check(app.terminalSessions.sessions.value.isEmpty())
+                        check(app.herdrControllers.size == 1 && app.herdrControllers[name]?.controller === controller)
+                    }
+                    checkNotNull(serviceNotice()).actions.single().actionIntent.send()
+                    until("notification closes local attachment") {
+                        controller.state.value.stoppedByService && !showing.value && serviceNotice() == null
+                    }
+                }
                 return
             }
             test.runOnMainSync { controller.send("python3 nova_fixture_colors.py\r".toByteArray(), controller.state.value.snapshotTarget) }
@@ -386,20 +496,32 @@ internal object HerdrLiveUiChecks {
             ready()
             test.runOnMainSync { controller.send("seq 1 200; echo NOVA''SCROLL_BOTTOM\r".toByteArray(), controller.state.value.snapshotTarget) }
             until("scroll fixture output") { controller.state.value.snapshot?.accessibleText()?.contains("NOVASCROLL_BOTTOM") == true }
+            ready()
+            TerminalFindChecks(test, activity).herdr("NOVASCROLL_BOTTOM", core = false)
+            ready()
             swipeHistory(older = true)
             until("finger swipe reveals remote history") {
                 val text = controller.state.value.snapshot?.accessibleText().orEmpty()
                 text.isNotEmpty() && "NOVASCROLL_BOTTOM" !in text
             }
-            val afterSwipe = controller.state.value.snapshot!!.accessibleText()
-            wheelHistory(up = true)
-            until("pointer wheel reveals older remote history") { controller.state.value.snapshot?.accessibleText() != afterSwipe }
             fun firstHistoryRow(): Int? = controller.state.value.snapshot?.accessibleText()?.lineSequence()
                 ?.map { it.trim { character -> character.isWhitespace() || character in '\u2500'..'\u259f' } }
                 ?.mapNotNull { it.toIntOrNull() }?.firstOrNull()
-            val historyStart = checkNotNull(firstHistoryRow()) {
-                "Expected numbered fixture history: " + controller.state.value.snapshot?.accessibleText()?.take(800)
+            // The first frame off the bottom can arrive before the last swipe frame.
+            // A change in unrelated screen text does not acknowledge the first wheel tick.
+            var afterSwipe: Int? = null
+            var stableSince = SystemClock.uptimeMillis()
+            until("numbered history settles after the swipe") {
+                val row = firstHistoryRow()
+                if (row != afterSwipe) {
+                    afterSwipe = row
+                    stableSince = SystemClock.uptimeMillis()
+                }
+                row != null && SystemClock.uptimeMillis() - stableSince >= 400
             }
+            val historyStart = checkNotNull(afterSwipe) - 3
+            wheelHistory(up = true)
+            until("pointer wheel reveals exactly three older rows") { firstHistoryRow() == historyStart }
             // Rapid events share stale displayed surfaces. Every three-line wheel
             // tick must accumulate on the server, including a direction reversal.
             repeat(12) { wheelHistory(up = true) }
@@ -575,6 +697,10 @@ internal object HerdrLiveUiChecks {
             click(activity.getString(R.string.action_cancel))
             check(controller.state.value.connected) { "Cancelling close disconnected" }
         } finally {
+            if (checkService) {
+                test.runOnMainSync { app.herdrControllers.remove(name) }
+                runBlocking { app.preferences.setKeepTerminalSessionsInBackground(originalPreference) }
+            }
             test.runOnMainSync { controller.close() }
             // Native cleanup suspends on the IO dispatcher; let it complete
             // before ending the scope and removing the temporary key.

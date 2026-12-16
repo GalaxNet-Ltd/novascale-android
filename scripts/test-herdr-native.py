@@ -10,6 +10,7 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import tempfile
@@ -19,6 +20,7 @@ import uuid
 
 import paramiko
 from paramiko.common import MSG_CHANNEL_REQUEST
+from fixture_sftp import UploadServer
 
 
 class RejectAuth(paramiko.ServerInterface):
@@ -254,10 +256,14 @@ print("APP_WHEEL_OK" if ok else "APP_WHEEL_FAILED", flush=True)
     listener.listen(4)
     listener.settimeout(0.25)
 
+    receipts = []
+
     def handle(connection):
         transport = paramiko.Transport(connection)
         try:
             transport.add_server_key(key)
+            if args.ui:
+                transport.set_subsystem_handler("sftp", paramiko.SFTPServer, UploadServer, receipts)
             server = (LocalHerdr(fixture_env, fixture_dir.name, processes, processes_lock, pty_requests, stages, allow_stall=args.recovery)
                       if fixture_env else RejectAuth())
             if fixture_env:
@@ -336,6 +342,8 @@ print("APP_WHEEL_OK" if ok else "APP_WHEEL_FAILED", flush=True)
         if result.returncode != 0 or expected_pass not in result.stdout:
             print("Fixture exec stages:", stages)
             raise SystemExit("Herdr JNI instrumentation failed; see output above")
+        if args.ui and receipts != ["file", "image"]:
+            raise SystemExit("Herdr did not confirm both private SFTP transfers")
         if fixture_name:
             expected_socket = fixture_root / "config" / "herdr" / "sessions" / fixture_name / "herdr-client.sock"
             if not expected_socket.is_socket():
@@ -347,6 +355,8 @@ print("APP_WHEEL_OK" if ok else "APP_WHEEL_FAILED", flush=True)
                 if stages.count("bridge-stalled") != 2 or stages.count("NOVA_HERDR_BRIDGE_V1") != 3:
                     raise SystemExit("The stalled-bridge fault was not exercised")
                 coverage = "65-second background, healthy connection reuse, stalled-bridge recovery/cancellation, retained shell, restored input and unchanged daily usage"
+            if args.ui:
+                coverage += ", isolated file and clipboard image uploads with explicit path paste"
             print(f"PASS: isolated {version} bridge, {coverage}; no SSH PTY.")
     finally:
         if reverse_port:

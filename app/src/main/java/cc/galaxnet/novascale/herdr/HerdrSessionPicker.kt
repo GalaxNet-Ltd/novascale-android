@@ -1,51 +1,82 @@
 /* NovaScale for Android. Copyright (C) 2026 NovaScale contributors. SPDX-License-Identifier: Apache-2.0 */
 package cc.galaxnet.novascale.herdr
 
-import cc.galaxnet.novascale.ui.NovaSecondaryButton
-
-import cc.galaxnet.novascale.ui.NovaPrimaryButton
-
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import cc.galaxnet.novascale.R
-import cc.galaxnet.novascale.ui.NovaActionRow
-import cc.galaxnet.novascale.ui.NovaGroupedCard
+import cc.galaxnet.novascale.ui.NovaIcons
+import cc.galaxnet.novascale.ui.NovaPrimaryButton
+import cc.galaxnet.novascale.ui.NovaSecondaryButton
+import cc.galaxnet.novascale.ui.NovaSheetActions
+import cc.galaxnet.novascale.ui.NovaSheetButton
+import cc.galaxnet.novascale.ui.NovaSheetButtonStyle
+import cc.galaxnet.novascale.ui.NovaSpacing
 import cc.galaxnet.novascale.ui.NovaTheme
 
-/** Selection is explicit: inspecting a session never opens or starts it. */
+@Composable
+internal fun Modifier.herdrTuiList() = fillMaxWidth()
+    .padding(horizontal = NovaSpacing.screenMargin).padding(top = NovaSpacing.sm)
+    .clip(MaterialTheme.shapes.medium).background(NovaTheme.colors.backgroundSecondary)
+    .selectableGroup()
+
+@Composable
+internal fun HerdrTuiDivider(leadingIcon: Boolean = true) {
+    HorizontalDivider(Modifier.padding(start = if (leadingIcon) 52.dp else NovaSpacing.md, end = NovaSpacing.md),
+        color = NovaTheme.colors.borderSubtle.copy(alpha = .6f))
+}
+
+/** Selection is explicit. Inspecting a session never opens or starts it. */
 @Composable
 internal fun HerdrSessionPicker(
     hostName: String, sessions: List<HerdrRemoteSession>, executable: String,
@@ -54,60 +85,87 @@ internal fun HerdrSessionPicker(
     onDismiss: () -> Unit, ready: Boolean = true, busy: Boolean = false, status: String? = null,
     allowanceContent: @Composable () -> Unit = {},
 ) {
-    var creating by remember { mutableStateOf(false) }
-    var advanced by remember { mutableStateOf(false) }
-    val options = remember(sessions, selected) { herdrSessionOptions(sessions, selected) }
-    HerdrPickerSheet(stringResource(R.string.herdr_choose_session), onDismiss, dismissLabel = R.string.action_cancel) {
-        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(hostName, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, color = NovaTheme.colors.textSecondary)
-                IconButton(onClick = onRefresh, enabled = !busy) { Icon(Icons.Outlined.Refresh, stringResource(R.string.herdr_refresh)) }
-            }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (!ready) item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    }
+    var creating by rememberSaveable(hostName) { mutableStateOf(false) }
+    var advanced by rememberSaveable(hostName) { mutableStateOf(false) }
+    var revealName by rememberSaveable(hostName) { mutableStateOf<String?>(null) }
+    val enabled = ready && !busy
+    // The default and a proposed name are destinations only after discovery succeeds.
+    val options = remember(ready, sessions, selected) {
+        if (ready) herdrSessionOptions(sessions, selected) else emptyList()
+    }
+    val list = rememberLazyListState()
+    val feedback = !status.isNullOrBlank() || busy
+    val window = LocalWindowInfo.current.containerSize
+    val inlineStatus = with(LocalDensity.current) { window.height.toDp() < 420.dp && window.width.toDp() >= 540.dp }
+
+    // Admission can fail while the controller keeps the inventory open. Surface
+    // the reason even if the user reached Connect from the end of a long list.
+    LaunchedEffect(status, busy) {
+        if (!status.isNullOrBlank() && !busy) list.scrollToItem(0)
+    }
+    LaunchedEffect(revealName, selected, options) {
+        if (revealName == selected && ready) {
+            val index = options.indexOfFirst { it.name == selected }
+            if (index >= 0) list.scrollToItem(index + if (feedback) 1 else 0)
+            revealName = null
+        }
+    }
+    HerdrPickerSheet(
+        stringResource(R.string.herdr_choose_session), onDismiss, dismissLabel = R.string.action_cancel,
+        hostName = hostName, onRefresh = onRefresh, onAdvanced = { advanced = true },
+        busy = busy, allowanceContent = allowanceContent,
+    ) {
+        LazyColumn(Modifier.weight(1f, fill = false).herdrTuiList(), state = list) {
+            if (feedback) item {
+                Column(Modifier.fillMaxWidth().padding(NovaSpacing.rowSpacing), verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+                    if (!status.isNullOrBlank()) Text(status,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = if (busy) NovaTheme.colors.textSecondary else MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium)
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                item { allowanceContent() }
-                items(options, key = { it.name }) { session ->
-                    NovaGroupedCard(Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(session.name == selected,
-                            enabled = ready && !busy, role = Role.RadioButton, onClick = { onSelect(session.name) })
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(session.name == selected, onClick = null)
-                            Column(Modifier.weight(1f)) {
-                                Text(if (session.name == "default") stringResource(R.string.herdr_default_session) else session.name,
-                                    style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(stringResource(if (session.running) R.string.herdr_session_running else R.string.herdr_session_stopped),
-                                    style = MaterialTheme.typography.bodySmall, color = NovaTheme.colors.textSecondary)
-                            }
+            }
+            itemsIndexed(options, key = { _, session -> session.name }) { index, session ->
+                if (index > 0) HerdrTuiDivider()
+                val chosen = session.name == selected
+                Row(
+                    Modifier.fillMaxWidth().selectable(chosen, enabled = enabled, role = Role.RadioButton,
+                        onClick = { onSelect(session.name) }).heightIn(min = 52.dp)
+                        .padding(horizontal = NovaSpacing.md, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.rowSpacing),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(chosen, onClick = null, enabled = enabled)
+                    val name = if (session.name == "default") stringResource(R.string.herdr_default_session) else session.name
+                    val state = stringResource(if (session.running) R.string.herdr_session_running else R.string.herdr_session_stopped)
+                    if (inlineStatus) {
+                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(state, style = MaterialTheme.typography.bodySmall, color = NovaTheme.colors.textSecondary)
+                    } else {
+                        Column(Modifier.weight(1f)) {
+                            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(state, style = MaterialTheme.typography.bodySmall, color = NovaTheme.colors.textSecondary)
                         }
                     }
                 }
-                item {
-                    NovaActionRow(stringResource(R.string.herdr_session_new), Icons.Outlined.Add, NovaTheme.colors.primary,
-                        Modifier.clickable(enabled = ready && !busy, role = Role.Button) { creating = true })
-                }
-                item {
-                    NovaActionRow(stringResource(R.string.herdr_advanced), Icons.Outlined.Settings, NovaTheme.colors.textSecondary,
-                        Modifier.clickable(enabled = !busy, role = Role.Button) { advanced = true }, description = executable.ifBlank { "herdr" })
-                }
-            }
-            NovaPrimaryButton(onClick = { onConnect(selected) }, enabled = ready && !busy,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.herdr_connect))
             }
         }
+        NovaSheetActions(Modifier.height(IntrinsicSize.Max)) {
+            val action = Modifier.weight(1f).fillMaxHeight()
+            NovaSheetButton(stringResource(R.string.herdr_session_new), NovaIcons.Add, { creating = true },
+                action, style = NovaSheetButtonStyle.Tonal, enabled = enabled)
+            NovaSheetButton(stringResource(R.string.herdr_connect), NovaIcons.Terminal, { onConnect(selected) },
+                action, style = NovaSheetButtonStyle.Primary, enabled = enabled && isValidHerdrSessionName(selected))
+        }
     }
-    if (creating) HerdrTextDialog(
+    if (creating && enabled) HerdrEntryDialog(
         title = stringResource(R.string.herdr_session_new), label = stringResource(R.string.herdr_session_name),
         initial = "", help = stringResource(R.string.herdr_session_new_help),
         error = stringResource(R.string.herdr_session_invalid), valid = ::isValidHerdrSessionName,
-        onSave = { onSelect(it); creating = false }, onDismiss = { creating = false },
+        confirm = stringResource(R.string.herdr_tui_use_name),
+        onSave = { name -> creating = false; revealName = name; onSelect(name) },
+        onDismiss = { creating = false },
     )
     if (advanced) HerdrTextDialog(
         title = stringResource(R.string.herdr_advanced), label = stringResource(R.string.herdr_executable),
@@ -118,17 +176,53 @@ internal fun HerdrSessionPicker(
 }
 
 @Composable
-private fun HerdrTextDialog(
+internal fun HerdrTextDialog(
     title: String, label: String, initial: String, help: String, error: String, valid: (String) -> Boolean,
     onSave: (String) -> Unit, onDismiss: () -> Unit,
 ) {
-    var text by remember { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(help, style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(text, { text = it.take(4096) }, singleLine = true, label = { Text(label) },
-                isError = text.isNotEmpty() && !valid(text), supportingText = { if (text.isNotEmpty() && !valid(text)) Text(error) })
+    HerdrEntryDialog(title, label, initial, help, error, valid, stringResource(R.string.action_save), onSave, onDismiss)
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun HerdrEntryDialog(
+    title: String, label: String, initial: String, help: String, error: String, valid: (String) -> Boolean,
+    confirm: String, onSave: (String) -> Unit, onDismiss: () -> Unit,
+) {
+    var text by rememberSaveable(initial) { mutableStateOf(initial) }
+    val accepted = valid(text)
+    val invalid = text.isNotEmpty() && !accepted
+    // On a wide display use Material's dialog width cap. Android's default
+    // landscape window can wrap even the session name label at 200% text.
+    val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() >= 600.dp }
+    // A large keyboard can leave less space than a dialog's fixed title and
+    // actions. Let the entire form scroll, with the editor before the help.
+    BasicAlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = !wide, decorFitsSystemWindows = false),
+        modifier = Modifier.systemBarsPadding().imePadding().padding(vertical = NovaSpacing.sm),
+    ) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(NovaSpacing.lg),
+                verticalArrangement = Arrangement.spacedBy(NovaSpacing.rowSpacing),
+            ) {
+                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                OutlinedTextField(
+                    text, { text = it.take(4096) }, Modifier.fillMaxWidth(), singleLine = true,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    label = { Text(label) }, isError = invalid,
+                    supportingText = { Text(if (invalid) error else help) },
+                )
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+                ) {
+                    NovaSecondaryButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+                    NovaPrimaryButton(enabled = accepted, onClick = { onSave(text) }) { Text(confirm) }
+                }
+            }
         }
-    }, confirmButton = { NovaPrimaryButton(enabled = valid(text), onClick = { onSave(text) }) { Text(stringResource(R.string.action_save)) } },
-        dismissButton = { NovaSecondaryButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } })
+    }
 }

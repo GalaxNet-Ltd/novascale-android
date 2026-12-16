@@ -1,6 +1,6 @@
 # Public VT adapter and frame contract
 
-`src/nova_vt.c` is NovaScale's adapter over the public libghostty-vt 1.0 C API.
+`src/nova_vt.c` is NovaScale's adapter over the public libghostty-vt 1.1 C API.
 Zig builds the pinned upstream `ghostty-vt-static` artifact and `src/png.zig`,
 the Wuffs PNG callback shim. The directory name is historical. No Ghostty
 terminal implementation types or private Zig modules are used by the adapter.
@@ -79,7 +79,9 @@ malformed, truncated or conflicting records cannot update the decoder baseline.
 
 Input mode bits 0–3 represent X10/normal/button/any-event mouse tracking, 4–7
 SGR/UTF-8/urxvt/SGR-pixel mouse encoding, 8 bracketed paste, and 9–13 active
-Kitty keyboard flags. Cursor styles use Ghostty's bar=0, block=1, underline=2,
+Kitty keyboard flags. Bit 14 stays reserved for legacy image snapshots. Bit 15
+indicates xterm modifyOtherKeys level 2 and only affects key encoding with no
+active Kitty flags. Cursor styles use Ghostty's bar=0, block=1, underline=2,
 hollow block=3 values; Android currently renders hollow as block and does not
 animate cursor blinking. Existing Android cursor-shape preferences still apply.
 
@@ -95,10 +97,28 @@ The legacy v1 parser and full-snapshot JNI entry points remain for test fixtures
 and compatibility. Production Android native capture emits v2; the legacy
 Chuchu-derived encoder is removed.
 
+## Local Find
+
+`nova_ghostty_search` uses one public Ghostty search per terminal. Passing
+an empty query releases it. The maximum query length is 1,024 UTF-8 bytes.
+Search allocations are capped at 16 MiB within the existing auxiliary budget.
+A pending result lets the caller release the terminal mutex while waiting for
+another scan pass or synchronized output. Navigation can scroll the viewport
+and returns an event revision only when it moves.
+
+Search results are separate from NVTF. A single byte `2` requests a retry.
+An empty packet indicates cleanup or failure. The version 1 success packet
+starts with little-endian `u32 version, u64 frame_revision, u32 current, u32
+total`. The current match is one-based from the newest match, zero if none.
+Up to 4,096 visible spans follow, each containing four `u16` values for row,
+start column, exclusive end column and selection flag. Selected spans come
+first. Never apply spans to a different frame revision.
+
 ## Validation
 
 `tests/frame_test.c` exercises full/delta rows, render holds, consecutive holds,
-idle timeout and resize release against the real public C library. After
+idle timeout, resize release, focus requests, fragmented title and progress
+reports, event-time titles and shell replacement against the public C library. After
 `scripts/build-rust-core.sh`, compile it with the NDK target clang, include
 `src/`, and link `nova_ghostty`, `ghostty-vt-static`, `simdutf`, `highway` and `m`
 from `zig-out/<abi>/lib`. Run the executable on a matching Android device.

@@ -7,6 +7,7 @@
 package cc.galaxnet.novascale
 
 import android.os.Bundle
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
@@ -14,6 +15,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import cc.galaxnet.novascale.ui.NovaScaleTheme
 
 open class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        (application as NovaScaleApplication).terminalAlerts.consumeIntent(intent)
+    }
     override fun onResume() {
         super.onResume()
         (application as NovaScaleApplication).billing.manager.refresh()
@@ -25,6 +30,7 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val novaScale = application as NovaScaleApplication
+        if (savedInstanceState == null) novaScale.terminalAlerts.consumeIntent(intent)
         setContent {
             AppLanguage(novaScale.preferences) {
                 NovaScaleTheme(darkTheme = isSystemInDarkTheme()) {

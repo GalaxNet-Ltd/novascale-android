@@ -17,11 +17,14 @@ import cc.galaxnet.novascale.core.TailnetDestination
 import cc.galaxnet.novascale.core.TailnetIdentity
 import cc.galaxnet.novascale.core.TailnetOrigin
 import cc.galaxnet.novascale.core.TailnetPeer
+import cc.galaxnet.novascale.core.TailnetPingFailure
 import cc.galaxnet.novascale.core.TailnetPingResult
 import cc.galaxnet.novascale.core.TailnetState
+import cc.galaxnet.novascale.core.TailnetWireGuardHandshake
 import cc.galaxnet.novascale.ui.uiText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -134,6 +137,7 @@ class TailnetViewModelTest {
         val viewModel = TailnetPingViewModel(
             backend = backend,
             address = "100.64.0.2",
+            expectedNodeKeyDigest = null,
             totalRounds = 3,
             intervalMillis = 0,
         )
@@ -142,8 +146,85 @@ class TailnetViewModelTest {
         advanceUntilIdle()
 
         assertEquals(3, viewModel.uiState.value.samples.size)
+        assertEquals(List(3) { null to false }, backend.peerPings)
         assertEquals(TailnetConnectionPath.DIRECT, viewModel.uiState.value.latestPathResult?.path)
         assertEquals("12.5 ms", viewModel.uiState.value.latestLatencyText)
+        assertFalse(viewModel.uiState.value.isRunning)
+    }
+
+    @Test
+    fun pingProbesUntilFirstSuccessAndReadsCurrentProtocolOnEveryRound() = runTest(dispatcher) {
+        val address = "100.64.0.2"
+        val digest = "a".repeat(64)
+        val hybrid = TailnetWireGuardHandshake.HYBRID_POST_QUANTUM
+        val reachable = TailnetPingResult(address, 2.0, null, TailnetConnectionPath.DIRECT)
+        val backend = FakeTailnetBackend(running(1)).apply {
+            pingResponse = {
+                when (peerPings.size) {
+                    1 -> TailnetPingResult(address, null, TailnetPingFailure.TIMEOUT, null)
+                    3 -> reachable.copy(wireGuardHandshake = hybrid)
+                    else -> reachable
+                }
+            }
+        }
+        val viewModel = TailnetPingViewModel(backend, address, digest, totalRounds = 4)
+
+        viewModel.start()
+        advanceUntilIdle()
+
+        assertEquals(listOf(true, true, false, false).map { digest to it }, backend.peerPings)
+        assertEquals(
+            listOf(null, null, hybrid, null),
+            viewModel.uiState.value.samples.map { it.result.wireGuardHandshake },
+        )
+        assertEquals(listOf(2.0, 2.0, 2.0), viewModel.uiState.value.successfulLatencies)
+
+        viewModel.retry()
+        advanceUntilIdle()
+        assertEquals(listOf(true, false, false, false).map { digest to it }, backend.peerPings.takeLast(4))
+        assertEquals(4, viewModel.uiState.value.samples.size)
+    }
+
+    @Test
+    fun stoppingPingCancelsTheInFlightProbeAndRemainingRounds() = runTest(dispatcher) {
+        var cancelled = false
+        val backend = FakeTailnetBackend(running(1)).apply {
+            pingResponse = {
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled = true
+                }
+            }
+        }
+        val viewModel = TailnetPingViewModel(backend, "100.64.0.2", "a".repeat(64))
+        viewModel.start()
+        viewModel.stop()
+        advanceUntilIdle()
+        assertTrue(cancelled)
+        assertEquals(1, backend.peerPings.size)
+        assertTrue(viewModel.uiState.value.samples.isEmpty())
+        assertFalse(viewModel.uiState.value.isRunning)
+    }
+
+    @Test
+    fun pingDiscardsResultsAndStopsIfProfileChangesDuringTheRun() = runTest(dispatcher) {
+        val address = "100.64.0.2"
+        val backend = FakeTailnetBackend(running(1)).apply {
+            currentProfileId = "original"
+            pingResponse = {
+                if (peerPings.size == 2) currentProfileId = "replacement"
+                TailnetPingResult(
+                    address, 2.0, null, TailnetConnectionPath.DIRECT,
+                    wireGuardHandshake = TailnetWireGuardHandshake.HYBRID_POST_QUANTUM,
+                )
+            }
+        }
+        val viewModel = TailnetPingViewModel(backend, address, "a".repeat(64))
+        viewModel.start()
+        advanceUntilIdle()
+        assertEquals(2, backend.peerPings.size)
+        assertTrue(viewModel.uiState.value.samples.isEmpty())
         assertFalse(viewModel.uiState.value.isRunning)
     }
 }
@@ -159,11 +240,14 @@ private class FakeTailnetBackend(
         private set
     override var currentPeers: List<TailnetPeer> = initialPeers
         private set
+    override var currentProfileId: String? = null
 
     val startRequests = mutableListOf<TailnetConfiguration>()
     var peerResult: Result<List<TailnetPeer>> = Result.success(initialPeers)
     var peerRequests = 0
     var pingResult: TailnetPingResult? = null
+    val peerPings = mutableListOf<Pair<String?, Boolean>>()
+    var pingResponse: (suspend () -> TailnetPingResult)? = null
 
     override fun addStateListener(listener: (TailnetState) -> Unit): AutoCloseable {
         stateListeners += listener
@@ -190,6 +274,15 @@ private class FakeTailnetBackend(
 
     override suspend fun ping(address: String): TailnetPingResult =
         pingResult ?: error("No ping result configured")
+
+    override suspend fun pingPeer(
+        address: String,
+        expectedNodeKeyDigest: String?,
+        probeHandshake: Boolean,
+    ): TailnetPingResult {
+        peerPings += expectedNodeKeyDigest to probeHandshake
+        return pingResponse?.invoke() ?: ping(address)
+    }
 
     override suspend fun dial(destination: TailnetDestination): DialedStream = error("Not used")
 

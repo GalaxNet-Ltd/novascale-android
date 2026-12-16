@@ -7,6 +7,10 @@
 package cc.galaxnet.novascale
 
 import cc.galaxnet.novascale.core.TailnetPeer
+import cc.galaxnet.novascale.desktop.DesktopTarget
+import cc.galaxnet.novascale.remote.RemoteConnectionConfig
+import cc.galaxnet.novascale.remote.SshTransport
+import cc.galaxnet.novascale.remote.TraditionalHost
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -88,6 +92,86 @@ class NovaScaleNavigationModelTest {
         model.bindProfile("replacement")
         assertEquals(AppDestination.Login, model.uiState.value.destination)
         assertNull(model.uiState.value.homeDestination)
+    }
+
+    @Test
+    fun sshEditorLeavesTheCurrentSessionAndItsReturnPathInPlace() {
+        val model = NovaScaleNavigationModel()
+        val peer = testPeer("host")
+        val terminal = AppDestination.Terminal(peer, "reattached", returnToHost = false)
+        model.open(terminal)
+        model.open(SshEditor.Tailnet(peer))
+        assertEquals(terminal, model.uiState.value.destination)
+        assertEquals(SshEditor.Tailnet(peer), model.uiState.value.editor)
+        model.dismissEditor()
+        assertNull(model.uiState.value.editor)
+        assertEquals(terminal, model.uiState.value.destination)
+    }
+
+    @Test
+    fun firstConnectionSetupIsDismissedByNavigationAndProfileChanges() {
+        val model = NovaScaleNavigationModel()
+        val peer = testPeer("host")
+        model.bindProfile("original")
+        model.open(AppDestination.Host(peer))
+        model.open(tailnetHerdrDestination(peer, "original", hasSavedProfile = false, core = true))
+        assertEquals(AppDestination.Host(peer), model.uiState.value.destination)
+        assertEquals(SshEditor.Tailnet(peer, PendingHostAction.HERDR_CORE), model.uiState.value.editor)
+        model.bindProfile("replacement")
+        assertNull(model.uiState.value.editor)
+        assertNull(model.uiState.value.destination)
+
+        model.open(SshEditor.Traditional())
+        model.open(AppSection.HOME, AppDestination.Files(peer))
+        assertNull(model.uiState.value.editor)
+        assertEquals(AppDestination.Files(peer), model.uiState.value.destination)
+    }
+
+    @Test
+    fun desktopSetupStaysOnItsHostAndCannotReopenOverAnotherScreen() {
+        val model = NovaScaleNavigationModel()
+        val host = AppDestination.Host(testPeer("host"))
+        val target = DesktopTarget.discovered(host.peer, "profile")
+        model.open(host)
+        val before = model.uiState.value
+        model.openDesktop(target)
+        assertEquals(before.copy(desktop = target), model.uiState.value)
+        model.dismissDesktop()
+        assertEquals(before, model.uiState.value)
+
+        model.openDesktop(target)
+        model.selectSection(AppSection.SETTINGS)
+        assertNull(model.uiState.value.desktop)
+        model.selectSection(AppSection.HOME)
+        assertEquals(before, model.uiState.value)
+        model.openDesktop(target)
+        model.open(AppSection.HOME, AppDestination.Host(testPeer("other")))
+        model.openDesktop(target)
+        assertNull(model.uiState.value.desktop)
+    }
+
+    @Test
+    fun changingProfileDropsRoutedDesktopButKeepsAnIndependentDirectViewer() {
+        val model = NovaScaleNavigationModel()
+        model.bindProfile("a")
+        val host = AppDestination.TraditionalHostDetail(TraditionalHost("saved", "Lab"))
+        val direct = DesktopTarget.saved(host.host, RemoteConnectionConfig(host = "lab.example", transport = SshTransport.DIRECT))
+        model.open(host)
+        model.openDesktop(direct)
+        model.bindProfile("b")
+        assertEquals(host, model.uiState.value.destination)
+        assertEquals(direct, model.uiState.value.desktop)
+
+        model.openDesktop(direct.copy(transport = SshTransport.TAILNET, profile = "b"))
+        model.bindProfile("c")
+        assertNull(model.uiState.value.desktop)
+        assertNull(model.uiState.value.destination)
+        val peer = testPeer("host")
+        model.open(AppDestination.Host(peer))
+        model.openDesktop(DesktopTarget.discovered(peer, "c"))
+        model.bindProfile("d")
+        assertNull(model.uiState.value.desktop)
+        assertNull(model.uiState.value.destination)
     }
 
     private fun testPeer(id: String) = TailnetPeer(

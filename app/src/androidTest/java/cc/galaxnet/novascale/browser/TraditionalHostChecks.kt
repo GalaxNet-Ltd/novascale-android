@@ -24,7 +24,10 @@ internal object TraditionalHostChecks {
         val repository = (context.applicationContext as NovaScaleApplication).traditionalHosts
         val password = "fixture-" + UUID.randomUUID()
         val config = RemoteConnectionConfig(host = "fixture.invalid", port = "2222", username = "fixture",
-            authenticationKind = AuthenticationKind.PASSWORD, password = password, transport = SshTransport.DIRECT)
+            authenticationKind = AuthenticationKind.PASSWORD, password = password, transport = SshTransport.DIRECT,
+            shellOptions = cc.galaxnet.novascale.nativecore.ShellOptions(
+                tmux = true, herdr = true, tmuxPath = "/opt/bin/tmux", herdrPath = "/opt/bin/herdr",
+            ))
         val original = repository.hosts.value.map { it.id }.toSet()
         val host = repository.save(null, "Test " + UUID.randomUUID(), config)
         try {

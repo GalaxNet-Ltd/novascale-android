@@ -20,6 +20,9 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+mod tui_upload;
+pub(crate) use tui_upload::HerdrTuiUpload;
+
 const MAX_EDIT_BYTES: usize = 2 * 1024 * 1024;
 
 pub async fn run_sftp(
@@ -29,6 +32,9 @@ pub async fn run_sftp(
     mut commands: mpsc::Receiver<Command>,
     cancel: CancellationToken,
 ) -> Result<(), SessionError> {
+    if let Some(upload) = request.herdr_tui_upload.take() {
+        return upload.run(fd, request, events, commands, cancel).await;
+    }
     let session = connect_authenticated(fd, &mut request, &events).await?;
     let channel = session
         .channel_open_session()

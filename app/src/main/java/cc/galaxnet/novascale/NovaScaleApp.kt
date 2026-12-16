@@ -11,10 +11,12 @@ import cc.galaxnet.novascale.ui.NovaPrimaryButton
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.EnhancedEncryption
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,19 +25,19 @@ import cc.galaxnet.novascale.remote.HostIdentityRow
 import cc.galaxnet.novascale.remote.HostOrganizationCard
 import cc.galaxnet.novascale.remote.hostMatchesSearch
 import cc.galaxnet.novascale.remote.GROUP_FILTER_TRADITIONAL
-import android.Manifest
+import androidx.compose.material.icons.outlined.DesktopWindows
+import cc.galaxnet.novascale.desktop.DesktopScreen
+import cc.galaxnet.novascale.desktop.DesktopTarget
+import cc.galaxnet.novascale.desktop.rememberDesktopController
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -98,6 +100,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -123,6 +126,7 @@ import cc.galaxnet.novascale.core.TailnetConnectionPath
 import cc.galaxnet.novascale.core.TailnetPeer
 import cc.galaxnet.novascale.core.TailnetPingFailure
 import cc.galaxnet.novascale.core.TailnetState
+import cc.galaxnet.novascale.core.TailnetWireGuardHandshake
 import cc.galaxnet.novascale.files.SftpScreen
 import cc.galaxnet.novascale.files.FilePreviewSettings
 import cc.galaxnet.novascale.files.FilePreviewSettingsViewModel
@@ -136,7 +140,8 @@ import cc.galaxnet.novascale.remote.TraditionalHost
 import cc.galaxnet.novascale.remote.TraditionalHostRepository
 import cc.galaxnet.novascale.remote.SshTransport
 import cc.galaxnet.novascale.remote.TraditionalHostRows
-import cc.galaxnet.novascale.remote.TraditionalHostEditScreen
+import cc.galaxnet.novascale.remote.TraditionalHostEditSheet
+import cc.galaxnet.novascale.remote.SshFormSheet
 import cc.galaxnet.novascale.remote.TraditionalHostDetailScreen
 import cc.galaxnet.novascale.remote.GroupHostKey
 import cc.galaxnet.novascale.remote.HostGroupsState
@@ -201,19 +206,28 @@ internal enum class AppSection(
     SETTINGS(R.string.nav_settings, R.string.nav_settings, NovaIcons.NavigationSettings),
 }
 
-internal enum class PendingHostAction { NONE, TERMINAL, FILES, HERDR }
+internal enum class PendingHostAction { NONE, TERMINAL, FILES, HERDR, HERDR_CORE }
 
-internal sealed interface AppDestination {
+internal sealed interface AppRoute
+
+// Keep only the editing target in navigation. Credentials live in the sheet.
+internal sealed interface SshEditor : AppRoute {
+    data class Tailnet(val peer: TailnetPeer, val continueTo: PendingHostAction = PendingHostAction.NONE) : SshEditor
+    data class Traditional(val host: TraditionalHost? = null) : SshEditor
+}
+
+internal sealed interface AppDestination : AppRoute {
     data object Login : AppDestination
     data object Tailnets : AppDestination
     data object TailnetDetails : AppDestination
     data object Versions : AppDestination
     data class Host(val peer: TailnetPeer) : AppDestination
     data class TraditionalHostDetail(val host: TraditionalHost) : AppDestination
-    data class TraditionalHostEdit(val host: TraditionalHost?) : AppDestination
     data class TraditionalTerminal(val host: TraditionalHost, val peer: TailnetPeer, val sessionKey: String) : AppDestination
     data class TraditionalFiles(val host: TraditionalHost, val peer: TailnetPeer) : AppDestination
-    data class TraditionalHerdr(val host: TraditionalHost, val peer: TailnetPeer) : AppDestination
+    data class TraditionalHerdr(val host: TraditionalHost, val peer: TailnetPeer, val core: Boolean = false) : AppDestination {
+        val controllerKey get() = herdrProviderKey(host.id, core)
+    }
     data class Ping(val peer: TailnetPeer) : AppDestination
     data class Terminal(
         val peer: TailnetPeer,
@@ -221,13 +235,7 @@ internal sealed interface AppDestination {
         val returnToHost: Boolean,
     ) : AppDestination
     data class Files(val peer: TailnetPeer) : AppDestination
-    data class Herdr(val peer: TailnetPeer, val controllerKey: String) : AppDestination
-    data class SshSettings(
-        val peer: TailnetPeer,
-        val continueTo: PendingHostAction = PendingHostAction.NONE,
-        val terminalSessionKey: String? = null,
-        val terminalReturnToHost: Boolean = true,
-    ) : AppDestination
+    data class Herdr(val peer: TailnetPeer, val controllerKey: String, val core: Boolean = false) : AppDestination
     data object TerminalSettings : AppDestination
     data object ProxySettings : AppDestination
     data object FilePreviewSettings : AppDestination
@@ -241,6 +249,8 @@ internal data class NovaScaleNavigationState(
     val section: AppSection = AppSection.HOME,
     val homeDestination: AppDestination? = null,
     val settingsDestination: AppDestination? = null,
+    val editor: SshEditor? = null,
+    val desktop: DesktopTarget? = null,
 ) {
     val destination: AppDestination?
         get() = destinationFor(section)
@@ -257,34 +267,50 @@ internal class NovaScaleNavigationModel : ViewModel() {
     val uiState: StateFlow<NovaScaleNavigationState> = mutableUiState.asStateFlow()
 
     fun selectSection(section: AppSection) {
-        mutableUiState.update { it.copy(section = section) }
+        mutableUiState.update { it.copy(section = section, editor = null, desktop = null) }
     }
 
-    fun open(destination: AppDestination?) {
+    fun open(route: AppRoute?) {
         mutableUiState.update { current ->
-            when (current.section) {
-                AppSection.BROWSER -> current
-                AppSection.HOME -> current.copy(homeDestination = destination)
-                AppSection.SETTINGS -> current.copy(settingsDestination = destination)
+            when (route) {
+                is SshEditor -> current.copy(editor = route, desktop = null)
+                is AppDestination -> current.navigate(current.section, route)
+                null -> current.navigate(current.section, null)
             }
         }
     }
 
     fun open(section: AppSection, destination: AppDestination?) {
+        mutableUiState.update { it.navigate(section, destination) }
+    }
+
+    fun dismissEditor() {
+        mutableUiState.update { it.copy(editor = null) }
+    }
+
+    // Keep the host and its scroll position in place under connection setup.
+    // Ignore a late callback if the user has already left that host.
+    fun openDesktop(target: DesktopTarget) {
         mutableUiState.update { current ->
-            when (section) {
-                AppSection.BROWSER -> current.copy(section = section)
-                AppSection.HOME -> current.copy(
-                    section = section,
-                    homeDestination = destination,
-                )
-                AppSection.SETTINGS -> current.copy(
-                    section = section,
-                    settingsDestination = destination,
-                )
+            val matches = when (val host = current.destination) {
+                is AppDestination.Host -> !target.savedHost && target.hostId == host.peer.stableNodeId
+                is AppDestination.TraditionalHostDetail -> target.savedHost && target.hostId == host.host.id
+                else -> false
             }
+            if (matches) current.copy(desktop = target, editor = null) else current
         }
     }
+
+    fun dismissDesktop() {
+        mutableUiState.update { it.copy(desktop = null) }
+    }
+
+    private fun NovaScaleNavigationState.navigate(section: AppSection, destination: AppDestination?) =
+        when (section) {
+            AppSection.BROWSER -> copy(section = section, editor = null, desktop = null)
+            AppSection.HOME -> copy(section = section, homeDestination = destination, editor = null, desktop = null)
+            AppSection.SETTINGS -> copy(section = section, settingsDestination = destination, editor = null, desktop = null)
+        }
 
     private var profileId: String? = null
     fun bindProfile(id: String?) {
@@ -300,7 +326,13 @@ internal class NovaScaleNavigationModel : ViewModel() {
             else -> null
         }
         mutableUiState.update { current ->
-            current.copy(homeDestination = keep(current.homeDestination), settingsDestination = keep(current.settingsDestination))
+            val direct = current.desktop?.takeIf { it.transport == SshTransport.DIRECT }
+            current.copy(
+                homeDestination = if (direct != null) current.homeDestination else keep(current.homeDestination),
+                settingsDestination = keep(current.settingsDestination),
+                editor = null,
+                desktop = direct,
+            )
         }
     }
 
@@ -344,6 +376,10 @@ internal fun NovaScaleApp(
     val proState by billing.manager.state.collectAsStateWithLifecycle()
     cc.galaxnet.novascale.billing.PaywallHost(billing, herdrUsage = { (context.applicationContext as NovaScaleApplication).herdrUsage })
     val navigation: NovaScaleNavigationModel = viewModel()
+    TerminalAlertsHost((context.applicationContext as NovaScaleApplication).terminalAlerts,
+        receiveTaps = context !is TerminalWindowActivity) {
+        navigation.open(AppSection.HOME, it)
+    }
     val profiles = (context.applicationContext as NovaScaleApplication).tailnetProfiles
     val profilesState by profiles.state.collectAsStateWithLifecycle()
     val selectedProfileId = profilesState.active?.id
@@ -361,7 +397,9 @@ internal fun NovaScaleApp(
     val pinStorageError by pinRepository.storageError.collectAsStateWithLifecycle()
     val pinPending = remember { mutableStateMapOf<GroupHostKey, Boolean>() }
     var showHostFilter by remember { mutableStateOf(false) }
-    var addingTraditionalHost by remember { mutableStateOf(false) }
+    // A credential-only save can leave the host and destination equal. Reload
+    // those screens on save, while dismissing the sheet preserves their state.
+    var sshRevision by remember { mutableIntStateOf(0) }
     var groupFilter by rememberHostGroupFilter(groupState, groupStorageError)
     var groupHost by remember { mutableStateOf<Pair<GroupHostKey?, String>?>(null) }
     val herdrScope = rememberCoroutineScope()
@@ -372,7 +410,7 @@ internal fun NovaScaleApp(
         key(id) {
             val summary by remember(attachment) {
                 attachment.controller.state.map { state -> state.sessionName?.let {
-                    HerdrSessionSummary(id, attachment.hostName, it, state.connected, state.busy)
+                    HerdrSessionSummary(id, attachment.hostName, it, state.connected, state.busy, attachment.controller.core)
                 } }.distinctUntilChanged()
             }.collectAsStateWithLifecycle(initialValue = null)
             summary
@@ -476,6 +514,10 @@ internal fun NovaScaleApp(
     }
 
     fun goBack() {
+        if (navigationState.desktop != null) {
+            navigation.dismissDesktop()
+            return
+        }
         if (destination is AppDestination.Files || destination is AppDestination.TraditionalFiles) {
             closeSftpSession?.invoke()
             closeSftpSession = null
@@ -483,20 +525,12 @@ internal fun NovaScaleApp(
         }
         navigation.open(when (val current = destination) {
             is AppDestination.Terminal -> if (current.returnToHost) AppDestination.Host(current.peer) else null
-            is AppDestination.TraditionalHostEdit -> current.host?.let { AppDestination.TraditionalHostDetail(it) }
             is AppDestination.TraditionalTerminal -> AppDestination.TraditionalHostDetail(current.host)
             is AppDestination.TraditionalFiles -> AppDestination.TraditionalHostDetail(current.host)
             is AppDestination.TraditionalHerdr -> AppDestination.TraditionalHostDetail(current.host)
             is AppDestination.Herdr -> AppDestination.Host(current.peer)
             is AppDestination.Files -> AppDestination.Host(current.peer)
             is AppDestination.Ping -> AppDestination.Host(current.peer)
-            is AppDestination.SshSettings -> if (
-                current.continueTo == PendingHostAction.TERMINAL && !current.terminalReturnToHost
-            ) {
-                null
-            } else {
-                AppDestination.Host(current.peer)
-            }
             AppDestination.TailnetDetails -> AppDestination.Tailnets
             AppDestination.Tailnets -> null
             AppDestination.Login -> if (section == AppSection.SETTINGS) AppDestination.TailnetDetails else null
@@ -507,7 +541,7 @@ internal fun NovaScaleApp(
 
     fun openTerminal(peer: TailnetPeer) {
         navigation.open(if (requiresSshSettings(sshProfiles.contains(peer.hostId()))) {
-            AppDestination.SshSettings(peer, PendingHostAction.TERMINAL)
+            SshEditor.Tailnet(peer, PendingHostAction.TERMINAL)
         } else {
             AppDestination.Terminal(
                 peer = peer,
@@ -532,14 +566,20 @@ internal fun NovaScaleApp(
 
     fun openFiles(peer: TailnetPeer) {
         navigation.open(if (requiresSshSettings(sshProfiles.contains(peer.hostId()))) {
-            AppDestination.SshSettings(peer, PendingHostAction.FILES)
+            SshEditor.Tailnet(peer, PendingHostAction.FILES)
         } else {
             AppDestination.Files(peer)
         })
     }
 
-    fun openHerdr(peer: TailnetPeer) {
-        navigation.open(tailnetHerdrDestination(peer, currentTailnetProfile, sshProfiles.contains(peer.hostId())))
+    fun closeHerdrProviders(hostKey: String) {
+        for (core in listOf(false, true)) {
+            herdrControllers.remove(herdrProviderKey(hostKey, core))?.controller?.close()
+        }
+    }
+
+    fun openHerdr(peer: TailnetPeer, core: Boolean = false) {
+        navigation.open(tailnetHerdrDestination(peer, currentTailnetProfile, sshProfiles.contains(peer.hostId()), core))
     }
 
     BackHandler(enabled = destination != null, onBack = ::goBack)
@@ -578,7 +618,8 @@ internal fun NovaScaleApp(
             navigation.invalidateTailnetDestinations()
             val retainedDirect = when (current) {
                 is AppDestination.TraditionalTerminal -> terminalSessions.sessions.value.any { it.key == current.sessionKey }
-                is AppDestination.TraditionalHerdr -> herdrControllers.containsKey(current.host.id)
+                is AppDestination.TraditionalHerdr -> herdrControllers.containsKey(current.controllerKey)
+                is AppDestination.TraditionalHostDetail -> navigation.uiState.value.desktop?.transport == SshTransport.DIRECT
                 is AppDestination.TraditionalFiles -> sftpTransport == SshTransport.DIRECT
                 else -> false
             }
@@ -607,14 +648,36 @@ internal fun NovaScaleApp(
             ProfileList(Modifier.fillMaxWidth().heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * .8f))
         }
     }
-    if (addingTraditionalHost) {
-        // Keep form edge-scroll/fling gestures from dragging and rebounding the sheet.
-        cc.galaxnet.novascale.ui.NovaModalSheet(onDismiss = { addingTraditionalHost = false }, gesturesEnabled = false) {
-            TraditionalHostEditScreen(traditionalHosts, null, onDismiss = { addingTraditionalHost = false }, onSaved = { host ->
-                addingTraditionalHost = false
+    when (val editor = navigationState.editor) {
+        is SshEditor.Traditional -> key(editor) {
+            TraditionalHostEditSheet(traditionalHosts, editor.host, onDismiss = navigation::dismissEditor) { host ->
+                closeHerdrProviders(host.id)
+                sshRevision++
                 navigation.open(AppDestination.TraditionalHostDetail(host))
-            })
+            }
         }
+        is SshEditor.Tailnet -> key(editor, currentTailnetProfile) {
+            fun refreshProfile() {
+                closeHerdrProviders(tailnetHerdrKey(currentTailnetProfile, editor.peer))
+                sshRevision++
+            }
+            SshSettingsSheet(editor.peer, currentTailnetProfile, onDismiss = navigation::dismissEditor,
+                onRemoved = ::refreshProfile) {
+                refreshProfile()
+                when (editor.continueTo) {
+                    PendingHostAction.NONE -> navigation.dismissEditor()
+                    PendingHostAction.TERMINAL -> navigation.open(AppDestination.Terminal(
+                        editor.peer, terminalSessions.newSessionKey(editor.peer.hostId()), returnToHost = true,
+                    ))
+                    PendingHostAction.FILES -> navigation.open(AppDestination.Files(editor.peer))
+                    PendingHostAction.HERDR, PendingHostAction.HERDR_CORE -> navigation.open(tailnetHerdrDestination(
+                        editor.peer, currentTailnetProfile, hasSavedProfile = true,
+                        core = editor.continueTo == PendingHostAction.HERDR_CORE,
+                    ))
+                }
+            }
+        }
+        null -> Unit
     }
     webAccessPeer?.let { peer ->
         cc.galaxnet.novascale.browser.HostWebAccessSheet(peer, onDismiss = { webAccessPeer = null }, onOpen = { url ->
@@ -630,7 +693,8 @@ internal fun NovaScaleApp(
     var browserNavigationVisible by remember { mutableStateOf(false) }
     val browserVisible = section == AppSection.BROWSER && destination == null
     val terminalIsFullScreen = destination is AppDestination.Terminal || destination is AppDestination.TraditionalTerminal || destination is AppDestination.TraditionalHerdr || destination is AppDestination.Herdr
-    val contentIsFullScreen = terminalIsFullScreen || (browserVisible && browserIsBrowsing && !browserNavigationVisible) ||
+    val desktop = navigationState.desktop?.let { rememberDesktopController(it) }
+    val contentIsFullScreen = terminalIsFullScreen || desktop?.busy == true || (browserVisible && browserIsBrowsing && !browserNavigationVisible) ||
         ((destination is AppDestination.Files || destination is AppDestination.TraditionalFiles) && sftpContentFullScreen)
 
     Scaffold(
@@ -655,7 +719,7 @@ internal fun NovaScaleApp(
                     },
                     actions = {
                         if (section == AppSection.HOME && destination == null) {
-                            if (!homeSessionsSelected) IconButton(onClick = { addingTraditionalHost = true }) {
+                            if (!homeSessionsSelected) IconButton(onClick = { navigation.open(SshEditor.Traditional()) }) {
                                 Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.traditional_host_add))
                             }
                             val statusDescription = stringResource(R.string.tailnets_status_description, profilesState.active?.name.orEmpty(), tailnetState.label())
@@ -672,7 +736,7 @@ internal fun NovaScaleApp(
                             }
                         }
                         (destination as? AppDestination.Host)?.let { host ->
-                            IconButton(onClick = { navigation.open(AppDestination.SshSettings(host.peer)) }) {
+                            IconButton(onClick = { navigation.open(SshEditor.Tailnet(host.peer)) }) {
                                 Icon(NovaIcons.Ssh, contentDescription = stringResource(R.string.feature_ssh_settings))
                             }
                         }
@@ -726,6 +790,10 @@ internal fun NovaScaleApp(
                     onManageTailnets = { navigation.open(AppSection.SETTINGS, AppDestination.Tailnets) },
                 )
             }
+            if (desktop != null) {
+                DesktopScreen(desktop, navigation::dismissDesktop)
+                if (desktop.busy) return@Box
+            }
             when (val current = destination) {
                 null -> when (section) {
                     AppSection.HOME -> HomeScreen(
@@ -746,7 +814,7 @@ internal fun NovaScaleApp(
                         onHost = { navigation.open(AppDestination.Host(it)) },
                         traditionalHosts = savedTraditionalHosts,
                         traditionalStorageError = traditionalStorageError,
-                        onAddTraditionalHost = { addingTraditionalHost = true },
+                        onAddTraditionalHost = { navigation.open(SshEditor.Traditional()) },
                         onTraditionalHost = { navigation.open(AppDestination.TraditionalHostDetail(it)) },
                         groupState = groupState,
                         tailnetProfileId = currentTailnetProfile,
@@ -803,8 +871,18 @@ internal fun NovaScaleApp(
                     peer = current.peer,
                     onTerminal = { openTerminal(current.peer) },
                     onFiles = { openFiles(current.peer) },
+                    onDesktop = {
+                        navigation.openDesktop(DesktopTarget.discovered(current.peer, currentTailnetProfile))
+                    },
                     onHerdr = { openHerdr(current.peer) },
-                    onPing = { navigation.open(AppDestination.Ping(current.peer)) },
+                    onHerdrCore = { openHerdr(current.peer, core = true) },
+                    onPing = {
+                        // Capture the current key once, even if the host detail screen predates a rekey.
+                        val peer = tailnetPeers.firstOrNull {
+                            it.stableNodeId.isNotBlank() && it.stableNodeId == current.peer.stableNodeId
+                        } ?: current.peer
+                        navigation.open(AppDestination.Ping(peer))
+                    },
                     onWeb = { webAccessPeer = current.peer
                     },
                     onManageGroups = {
@@ -817,18 +895,10 @@ internal fun NovaScaleApp(
                     pinUnavailable = GroupHostKey.tailnet(currentTailnetProfile.orEmpty(), current.peer.stableNodeId) == null,
                     onTogglePin = { GroupHostKey.tailnet(currentTailnetProfile.orEmpty(), current.peer.stableNodeId)?.let(::togglePin) },
                 )
-                is AppDestination.TraditionalHostEdit -> TraditionalHostEditScreen(
-                    repository = traditionalHosts,
-                    host = current.host,
-                    onSaved = { host ->
-                        herdrControllers.remove(host.id)?.controller?.close()
-                        navigation.open(AppDestination.TraditionalHostDetail(host))
-                    },
-                )
-                is AppDestination.TraditionalHostDetail -> TraditionalHostDetailScreen(
+                is AppDestination.TraditionalHostDetail -> key(sshRevision) { TraditionalHostDetailScreen(
                     host = current.host,
                     repository = traditionalHosts,
-                    onEdit = { navigation.open(AppDestination.TraditionalHostEdit(current.host)) },
+                    onEdit = { navigation.open(SshEditor.Traditional(current.host)) },
                     onManageGroups = { groupHost = GroupHostKey.traditional(current.host.id) to current.host.name },
                     groupNames = groupState.groups.filter { it.id in groupState.memberships[GroupHostKey.traditional(current.host.id)].orEmpty() }.map { it.name },
                     pinned = pinState.pins.any { it.key == GroupHostKey.traditional(current.host.id) },
@@ -837,7 +907,7 @@ internal fun NovaScaleApp(
                     onTogglePin = { togglePin(GroupHostKey.traditional(current.host.id)) },
                     onDelete = {
                         herdrScope.launch {
-                            herdrControllers.remove(current.host.id)?.controller?.close()
+                            closeHerdrProviders(current.host.id)
                             terminalSessions.sessions.value.filter { it.hostId == current.host.id }.forEach { terminalSessions.closeGroup(it.key) }
                             runCatching { traditionalHosts.delete(current.host) }
                                 .onSuccess { navigation.open(null) }
@@ -851,10 +921,16 @@ internal fun NovaScaleApp(
                         navigation.open(AppDestination.TraditionalTerminal(current.host, peer, terminalSessions.newSessionKey(current.host.id)))
                     },
                     onFiles = { config -> navigation.open(AppDestination.TraditionalFiles(current.host, current.host.asPeer(config))) },
+                    onDesktop = { config ->
+                        navigation.openDesktop(DesktopTarget.saved(current.host, config))
+                    },
                     onHerdr = { config ->
                         navigation.open(AppDestination.TraditionalHerdr(current.host, current.host.asPeer(config)))
                     },
-                )
+                    onHerdrCore = { config ->
+                        navigation.open(AppDestination.TraditionalHerdr(current.host, current.host.asPeer(config), core = true))
+                    },
+                ) }
                 is AppDestination.TraditionalTerminal -> TraditionalConfigContent(current.host, traditionalHosts) { config -> TerminalScreen(
                     terminalSessions = terminalSessions,
                     sessionKey = current.sessionKey,
@@ -867,7 +943,7 @@ internal fun NovaScaleApp(
                     onTerminalFontSize = terminalSettingsViewModel::setFontSize,
                     onExit = { navigation.open(AppDestination.TraditionalHostDetail(current.host)) },
                     onOpenNewWindow = { context.startActivity(TerminalWindowIntent.create(context, current.peer, current.sessionKey)) },
-                    onEditSshSettings = { navigation.open(AppDestination.TraditionalHostEdit(current.host)) },
+                    onEditSshSettings = { navigation.open(SshEditor.Traditional(current.host)) },
                 ) }
                 is AppDestination.TraditionalFiles -> TraditionalConfigContent(current.host, traditionalHosts) { config -> SftpScreen(
                     tailnet = tailnetBackend,
@@ -876,11 +952,14 @@ internal fun NovaScaleApp(
                     previewSettings = filePreviewSettings,
                     onSessionCloser = { closeSftpSession = it; sftpTransport = config.transport },
                     onContentFullScreen = { sftpContentFullScreen = it },
-                    onEditSshSettings = { navigation.open(AppDestination.TraditionalHostEdit(current.host)) },
+                    onEditSshSettings = { navigation.open(SshEditor.Traditional(current.host)) },
                 ) }
                 is AppDestination.TraditionalHerdr -> TraditionalConfigContent(current.host, traditionalHosts) { config ->
-                    val controller = remember(current.host.id) {
-                        herdrControllers.getOrPut(current.host.id) { HerdrAttachment((context.applicationContext as NovaScaleApplication).createHerdrController(current.host.id), current, current.host.name) }.controller
+                    val controller = remember(current.controllerKey) {
+                        herdrControllers.getOrPut(current.controllerKey) {
+                            val app = context.applicationContext as NovaScaleApplication
+                            HerdrAttachment(app.createHerdrController(current.host.id, current.core), current, current.host.name)
+                        }.controller
                     }
                     HerdrScreen(
                         controller = controller,
@@ -890,14 +969,17 @@ internal fun NovaScaleApp(
                         theme = terminalSettingsState.selectedTheme,
                         onDetach = { navigation.open(AppDestination.TraditionalHostDetail(current.host)) },
                         onClose = {
-                            herdrControllers.remove(current.host.id)?.controller?.close()
+                            herdrControllers.remove(current.controllerKey)?.controller?.close()
                             navigation.open(AppDestination.TraditionalHostDetail(current.host))
                         },
                     )
                 }
                 is AppDestination.Herdr -> {
                     val controller = remember(current.controllerKey) {
-                        herdrControllers.getOrPut(current.controllerKey) { HerdrAttachment((context.applicationContext as NovaScaleApplication).createHerdrController(current.controllerKey), current, current.peer.displayName) }.controller
+                        herdrControllers.getOrPut(current.controllerKey) {
+                            val app = context.applicationContext as NovaScaleApplication
+                            HerdrAttachment(app.createHerdrController(current.controllerKey, current.core), current, current.peer.displayName)
+                        }.controller
                     }
                     HerdrScreen(
                         controller = controller,
@@ -916,7 +998,7 @@ internal fun NovaScaleApp(
                     tailnet = tailnetBackend,
                     peer = current.peer,
                 )
-                is AppDestination.Terminal -> TerminalScreen(
+                is AppDestination.Terminal -> key(sshRevision) { TerminalScreen(
                     terminalSessions = terminalSessions,
                     sessionKey = current.sessionKey,
                     hostId = current.peer.hostId(),
@@ -934,46 +1016,17 @@ internal fun NovaScaleApp(
                             TerminalWindowIntent.create(context, current.peer, current.sessionKey),
                         )
                     },
-                    onEditSshSettings = {
-                        navigation.open(
-                            AppDestination.SshSettings(
-                                peer = current.peer,
-                                continueTo = PendingHostAction.TERMINAL,
-                                terminalSessionKey = current.sessionKey,
-                                terminalReturnToHost = current.returnToHost,
-                            ),
-                        )
-                    },
-                )
-                is AppDestination.Files -> SftpScreen(
+                    onEditSshSettings = { navigation.open(SshEditor.Tailnet(current.peer)) },
+                ) }
+                is AppDestination.Files -> key(sshRevision) { SftpScreen(
                     tailnet = tailnetBackend,
                     tailnetState = tailnetState,
                     initialConfig = savedConfiguration(current.peer, currentTailnetProfile),
                     previewSettings = filePreviewSettings,
                     onSessionCloser = { closeSftpSession = it; sftpTransport = SshTransport.TAILNET },
                     onContentFullScreen = { sftpContentFullScreen = it },
-                    onEditSshSettings = {
-                        navigation.open(AppDestination.SshSettings(current.peer, PendingHostAction.FILES))
-                    },
-                )
-                is AppDestination.SshSettings -> SshSettingsScreen(
-                    peer = current.peer,
-                    profileId = currentTailnetProfile,
-                    onSaved = {
-                        herdrControllers.remove(tailnetHerdrKey(currentTailnetProfile, current.peer))?.controller?.close()
-                        navigation.open(when (current.continueTo) {
-                            PendingHostAction.TERMINAL -> AppDestination.Terminal(
-                                peer = current.peer,
-                                sessionKey = current.terminalSessionKey
-                                    ?: terminalSessions.newSessionKey(current.peer.hostId()),
-                                returnToHost = current.terminalReturnToHost,
-                            )
-                            PendingHostAction.FILES -> AppDestination.Files(current.peer)
-                            PendingHostAction.HERDR -> tailnetHerdrDestination(current.peer, currentTailnetProfile, hasSavedProfile = true)
-                            PendingHostAction.NONE -> AppDestination.Host(current.peer)
-                        })
-                    },
-                )
+                    onEditSshSettings = { navigation.open(SshEditor.Tailnet(current.peer)) },
+                ) }
                 AppDestination.TerminalSettings -> TerminalSettingsScreen(
                     state = terminalSettingsState,
                     onTheme = terminalSettingsViewModel::selectTheme,
@@ -1004,9 +1057,15 @@ internal fun requiresSshSettings(hasSavedProfile: Boolean): Boolean = !hasSavedP
 internal fun tailnetHerdrKey(profileId: String?, peer: TailnetPeer): String =
     "tailnet:${profileId.orEmpty()}:${peer.hostId()}"
 
-internal fun tailnetHerdrDestination(peer: TailnetPeer, profileId: String?, hasSavedProfile: Boolean): AppDestination =
-    if (requiresSshSettings(hasSavedProfile)) AppDestination.SshSettings(peer, PendingHostAction.HERDR)
-    else AppDestination.Herdr(peer, tailnetHerdrKey(profileId, peer))
+internal fun herdrProviderKey(hostKey: String, core: Boolean): String = if (core) "core:$hostKey" else hostKey
+
+internal fun tailnetHerdrDestination(
+    peer: TailnetPeer, profileId: String?, hasSavedProfile: Boolean, core: Boolean = false,
+): AppRoute = if (requiresSshSettings(hasSavedProfile)) {
+    SshEditor.Tailnet(peer, if (core) PendingHostAction.HERDR_CORE else PendingHostAction.HERDR)
+} else {
+    AppDestination.Herdr(peer, herdrProviderKey(tailnetHerdrKey(profileId, peer), core), core)
+}
 
 @Composable
 internal fun NovaScaleTopBar(
@@ -1191,7 +1250,7 @@ internal fun HomeScreen(
                                 Icon(Icons.Outlined.Widgets, null, tint = NovaTheme.colors.menuGreen)
                                 Column(Modifier.weight(1f)) {
                                     Text(session.hostName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(stringResource(R.string.herdr_title) + " · " + session.sessionName,
+                                    Text(stringResource(if (session.core) R.string.herdr_core_title else R.string.herdr_title) + " · " + session.sessionName,
                                         style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(stringResource(if (session.connected) R.string.herdr_session_running else if (session.busy) R.string.terminal_status_preparing else R.string.herdr_reconnect),
                                         style = MaterialTheme.typography.labelSmall, color = NovaTheme.colors.textSecondary)
@@ -1390,6 +1449,8 @@ internal fun HostDetailScreen(
     onPing: () -> Unit,
     onWeb: () -> Unit,
     onHerdr: (() -> Unit)? = null,
+    onHerdrCore: (() -> Unit)? = null,
+    onDesktop: (() -> Unit)? = null,
     onManageGroups: (() -> Unit)? = null,
     pinned: Boolean = false,
     pinEnabled: Boolean = false,
@@ -1415,7 +1476,7 @@ internal fun HostDetailScreen(
             HostTile(R.string.feature_terminal, "SSH", NovaIcons.Terminal, NovaTheme.colors.menuPrimary, onTerminal),
         ) + (if (onHerdr != null) listOf(
             HostTile(R.string.herdr_title, stringResource(R.string.herdr_action_description), Icons.Outlined.Widgets, NovaTheme.colors.menuGreen, onHerdr),
-        ) else emptyList()) + listOf(
+        ) else emptyList()) + listOfNotNull(onHerdrCore?.let { herdrCoreTile(it) }, onDesktop?.let { desktopTile(it) }) + listOf(
             HostTile(R.string.host_web_access, "HTTP / HTTPS", androidx.compose.material.icons.Icons.Outlined.Language, NovaTheme.colors.menuGreen, onWeb),
             HostTile(R.string.feature_files, "SFTP", NovaIcons.Files, NovaTheme.colors.menuFile, onFiles),
             HostTile(R.string.feature_ping, stringResource(R.string.host_diagnostics), NovaIcons.Ping, NovaTheme.colors.statusInfo, onPing),
@@ -1425,6 +1486,18 @@ internal fun HostDetailScreen(
         if (pinUnavailable) Text(stringResource(R.string.host_pin_unavailable), color = NovaTheme.colors.textSecondary)
     }
 }
+
+@Composable
+internal fun desktopTile(onClick: () -> Unit) = HostTile(
+    R.string.desktop_title, stringResource(R.string.desktop_detail),
+    Icons.Outlined.DesktopWindows, NovaTheme.colors.menuPrimary, onClick,
+)
+
+@Composable
+internal fun herdrCoreTile(onClick: () -> Unit) = HostTile(
+    R.string.herdr_core_title, stringResource(R.string.herdr_core_subtitle),
+    Icons.Outlined.GridView, NovaTheme.colors.statusInfo, onClick,
+)
 
 internal data class HostTile(val title: Int, val subtitle: String, val icon: ImageVector, val tint: Color, val action: () -> Unit)
 
@@ -1481,11 +1554,11 @@ private fun TailnetPingScreen(
         return
     }
 
-    val factory = remember(tailnet, address) {
-        TailnetPingViewModel.Factory(tailnet, address)
+    val factory = remember(tailnet, address, peer.nodeKeyDigest) {
+        TailnetPingViewModel.Factory(tailnet, address, peer.nodeKeyDigest)
     }
     val pingViewModel: TailnetPingViewModel = viewModel(
-        key = "tailnet-ping-${peer.hostId()}-$address",
+        key = "tailnet-ping-${tailnet.currentProfileId}-${peer.hostId()}-$address-${peer.nodeKeyDigest}",
         factory = factory,
     )
     val state by pingViewModel.uiState.collectAsStateWithLifecycle()
@@ -1504,7 +1577,7 @@ private fun TailnetPingScreen(
 }
 
 @Composable
-private fun TailnetPingContent(
+internal fun TailnetPingContent(
     peer: TailnetPeer,
     address: String,
     state: TailnetPingUiState,
@@ -1593,6 +1666,10 @@ private fun TailnetPingContent(
                     TextButton(onClick = onRetry, enabled = !state.isRunning) {
                         Text(stringResource(R.string.action_retry))
                     }
+                }
+                // Path may use an earlier sample. A handshake is specific to the latest one.
+                state.latestResult?.takeIf { it.isReachable }?.let { sample ->
+                    WireGuardHandshakeStatus(sample.wireGuardHandshake)
                 }
                 pathResult?.directEndpoint?.let { endpoint ->
                     HorizontalDivider(color = NovaTheme.colors.borderSubtle)
@@ -1739,6 +1816,34 @@ private fun TailnetPingContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WireGuardHandshakeStatus(handshake: TailnetWireGuardHandshake?) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xs),
+    ) {
+        if (handshake == TailnetWireGuardHandshake.HYBRID_POST_QUANTUM) {
+            Icon(
+                Icons.Outlined.EnhancedEncryption,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = NovaTheme.colors.statusConnected,
+            )
+        }
+        Text(
+            stringResource(
+                when (handshake) {
+                    TailnetWireGuardHandshake.HYBRID_POST_QUANTUM -> R.string.ping_handshake_hybrid
+                    TailnetWireGuardHandshake.CLASSIC -> R.string.ping_handshake_classic
+                    null -> R.string.ping_handshake_unknown
+                },
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (handshake == null) NovaTheme.colors.textSecondary else NovaTheme.colors.textPrimary,
+        )
     }
 }
 
@@ -1904,106 +2009,99 @@ private fun HostActionCard(
 }
 
 @Composable
-internal fun SshSettingsScreen(peer: TailnetPeer, profileId: String? = null, onSaved: () -> Unit) {
+internal fun SshSettingsSheet(
+    peer: TailnetPeer,
+    profileId: String? = null,
+    onDismiss: () -> Unit,
+    onRemoved: () -> Unit,
+    onSaved: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember(context, profileId) { SshProfileStore(context, profileId) }
     val hostId = peer.hostId()
-    val defaultConfig = remember(peer) { RemoteConnectionConfig(host = peer.sshHost(), username = "root", tailnetProfileId = profileId) }
-    var config by remember(peer) { mutableStateOf(defaultConfig) }
-    var loaded by remember(peer) { mutableStateOf(false) }
-    var saved by remember(peer) { mutableStateOf(store.contains(hostId)) }
-    var message by remember(peer) { mutableStateOf<UiText?>(null) }
-    var messageIsError by remember(peer) { mutableStateOf(false) }
+    val defaultConfig = remember(peer, profileId) {
+        RemoteConnectionConfig(host = peer.sshHost(), username = "root", tailnetProfileId = profileId)
+    }
+    var config by remember(defaultConfig) { mutableStateOf(defaultConfig) }
+    var loaded by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<UiText?>(null) }
+    var removed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(peer) {
-        config = withContext(Dispatchers.IO) { store.load(hostId) } ?: defaultConfig
-        loaded = true
+    LaunchedEffect(store, hostId) {
+        try {
+            val (exists, profile) = withContext(Dispatchers.IO) { store.contains(hostId) to store.load(hostId) }
+            saved = exists
+            if (exists && profile == null) error = uiText(R.string.traditional_host_load_error)
+            config = profile ?: defaultConfig
+            loaded = true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            error = uiText(R.string.traditional_host_load_error)
+        }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(NovaSpacing.screenMargin),
-        verticalArrangement = Arrangement.spacedBy(NovaSpacing.md),
+    fun persist(remove: Boolean) {
+        if (!loaded || saving) return
+        val draft = config
+        if (!remove) draft.validate()?.let { error = it; return }
+        saving = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (remove) store.removeDurably(hostId)
+                    else store.writeEncryptedDurably(hostId, store.encrypt(draft))
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = uiText(if (remove) R.string.ssh_settings_remove_failed else R.string.ssh_settings_save_failed)
+                return@launch
+            } finally {
+                saving = false
+            }
+            if (remove) {
+                config = defaultConfig
+                saved = false
+                removed = true
+                error = null
+                onRemoved()
+            } else {
+                onSaved()
+            }
+        }
+    }
+
+    SshFormSheet(
+        title = stringResource(R.string.feature_ssh_settings),
+        saving = saving,
+        saveEnabled = loaded,
+        onDismiss = onDismiss,
+        onSave = { persist(remove = false) },
+        error = error?.asString(),
     ) {
         Column {
-            NovaSectionLabel(stringResource(R.string.section_host_information))
-            NovaGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(NovaSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
-                ) {
-                    Text(peer.displayName, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        peer.sshHost(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontFamily = FontFamily.Monospace,
-                        color = NovaTheme.colors.textSecondary,
-                    )
-                }
+            Text(peer.displayName, style = MaterialTheme.typography.titleMedium)
+            if (peer.sshHost() != peer.displayName) {
+                Text(peer.sshHost(), style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace, color = NovaTheme.colors.textSecondary)
             }
         }
-        Column {
-            NovaSectionLabel(stringResource(R.string.section_ssh_configuration))
-            NovaGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                Box(modifier = Modifier.padding(NovaSpacing.md)) {
-                    RemoteConnectionForm(
-                        config = config,
-                        onConfigChange = { config = it },
-                        peers = emptyList(),
-                        enabled = loaded,
-                        connectLabel = stringResource(R.string.save_settings),
-                        showHostField = false,
-                        onConnect = {
-                            val validation = config.validate()
-                            if (validation != null) {
-                                message = validation
-                                messageIsError = true
-                            } else {
-                                scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { store.save(hostId, config) } }
-                                        .onSuccess {
-                                            saved = true
-                                            messageIsError = false
-                                            message = uiText(R.string.ssh_settings_saved)
-                                            onSaved()
-                                        }
-                                        .onFailure {
-                                            messageIsError = true
-                                            message = uiText(R.string.ssh_settings_save_failed)
-                                        }
-                                }
-                            }
-                        },
-                    )
-                }
-            }
-        }
-        message?.let {
-            Text(
-                it.asString(),
-                color = if (messageIsError) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.secondary
-                },
-            )
-        }
+        if (removed) Text(stringResource(R.string.ssh_settings_removed), color = MaterialTheme.colorScheme.secondary)
+        RemoteConnectionForm(
+            config = config,
+            onConfigChange = { config = it; error = null; removed = false },
+            peers = emptyList(),
+            enabled = loaded && !saving,
+            showHostField = false,
+        )
         if (saved) {
-            TextButton(
-                onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) { store.remove(hostId) }
-                        config = defaultConfig
-                        saved = false
-                        messageIsError = false
-                        message = uiText(R.string.ssh_settings_removed)
-                    }
-                },
-            ) { Text(stringResource(R.string.remove_saved_settings)) }
+            TextButton(onClick = { persist(remove = true) }, enabled = !saving) {
+                Text(stringResource(R.string.remove_saved_settings), color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }
@@ -2231,14 +2329,7 @@ private fun SettingsScreen(
     var showGestureGuide by remember { mutableStateOf(false) }
     if (showGestureGuide) cc.galaxnet.novascale.terminalfeature.TerminalGestureGuide { showGestureGuide = false }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val entitlement by (context.applicationContext as NovaScaleApplication).billing.manager.state.collectAsStateWithLifecycle()
-    val keepTerminalsInBackground by preferences.keepTerminalSessionsInBackground.collectAsStateWithLifecycle(
-        initialValue = false,
-    )
-    val notificationPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -2275,31 +2366,8 @@ private fun SettingsScreen(
             NovaIcons.Gestures,
             { showGestureGuide = true },
         )
-        NovaGroupedCard(modifier = Modifier.fillMaxWidth()) {
-            NovaActionRow(
-                title = stringResource(R.string.keep_sessions_background),
-                description = stringResource(R.string.keep_sessions_background_description),
-                icon = NovaIcons.BackgroundSessions,
-                iconColor = NovaTheme.colors.primary,
-                titleMaxLines = 2,
-                descriptionMaxLines = 3,
-                trailing = {
-                    Switch(
-                        checked = keepTerminalsInBackground,
-                        onCheckedChange = { enabled ->
-                            if (
-                                enabled &&
-                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                            ) {
-                                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                            scope.launch { preferences.setKeepTerminalSessionsInBackground(enabled) }
-                        },
-                    )
-                },
-            )
-        }
+        TerminalIntegrationSettings(preferences)
+        BackgroundSettings(preferences)
         NovaSectionLabel(
             stringResource(R.string.section_files),
             Modifier.padding(top = NovaSpacing.sm),
@@ -2486,16 +2554,14 @@ private fun AppDestination?.titleOrNull(): String? = when (this) {
     AppDestination.Versions -> stringResource(R.string.versions_title)
     is AppDestination.Host -> peer.displayName
     is AppDestination.TraditionalHostDetail -> host.name
-    is AppDestination.TraditionalHostEdit -> stringResource(if (host == null) R.string.traditional_host_add else R.string.traditional_host_edit)
     is AppDestination.TraditionalTerminal -> stringResource(R.string.screen_terminal_host, host.name)
     is AppDestination.TraditionalFiles -> stringResource(R.string.screen_files_host, host.name)
-    is AppDestination.TraditionalHerdr -> stringResource(R.string.herdr_title)
-    is AppDestination.Herdr -> stringResource(R.string.herdr_title)
+    is AppDestination.TraditionalHerdr -> stringResource(if (this.core) R.string.herdr_core_title else R.string.herdr_title)
+    is AppDestination.Herdr -> stringResource(if (this.core) R.string.herdr_core_title else R.string.herdr_title)
     is AppDestination.Ping -> stringResource(R.string.screen_tailscale_ping)
     is AppDestination.Terminal ->
         stringResource(R.string.screen_terminal_host, peer.displayName)
     is AppDestination.Files -> stringResource(R.string.screen_files_host, peer.displayName)
-    is AppDestination.SshSettings -> stringResource(R.string.screen_ssh_host, peer.displayName)
     AppDestination.TerminalSettings -> stringResource(R.string.screen_terminal_settings)
     AppDestination.FilePreviewSettings -> stringResource(R.string.file_previews)
     AppDestination.ProxySettings -> stringResource(R.string.proxy_title)

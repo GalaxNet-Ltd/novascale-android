@@ -1,6 +1,7 @@
 // Copyright (C) 2026 NovaScale contributors; SPDX-License-Identifier: Apache-2.0
 package cc.galaxnet.novascale.browser
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Instrumentation
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
@@ -15,6 +16,10 @@ import cc.galaxnet.novascale.ui.NovaScaleTheme
 
 internal object TailnetProfilesUiChecks {
     fun run(test: Instrumentation, activity: ProxyTestActivity) {
+        val automation = test.uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
         fun find(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
             fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
                 node ?: return null
@@ -22,7 +27,9 @@ internal object TailnetProfilesUiChecks {
                 for (i in 0 until node.childCount) visit(node.getChild(i))?.let { return it }
                 return null
             }
-            return visit(test.uiAutomation.rootInActiveWindow)
+            // On API 28 the active root can stay null after dismissing the switch dialog.
+            val root = automation.rootInActiveWindow ?: automation.windows.firstOrNull { it.isFocused }?.root
+            return visit(root)
         }
         fun label(text: String) = find { it.text?.toString() == text || it.contentDescription?.toString() == text }
         fun waitFor(text: String): AccessibilityNodeInfo {

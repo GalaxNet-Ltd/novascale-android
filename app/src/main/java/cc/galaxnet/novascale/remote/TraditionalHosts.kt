@@ -37,6 +37,7 @@ internal class TraditionalHostRepository(private val context: Context, scope: Co
     internal val groups = HostGroupRepository(database, scope, paywall)
     internal val pins = HostPinRepository(database, scope)
     private val profiles = SshProfileStore(context.applicationContext)
+    private val desktopSecrets = cc.galaxnet.novascale.desktop.DesktopSecrets(context)
     private val mutex = Mutex()
     private val mutableHosts = MutableStateFlow<List<TraditionalHost>>(emptyList())
     val hosts = mutableHosts.asStateFlow()
@@ -50,6 +51,7 @@ internal class TraditionalHostRepository(private val context: Context, scope: Co
         try {
             for (host in database.hosts().all()) {
                 if (host.pendingDelete) {
+                    desktopSecrets.deleteHost(host.id)
                     profiles.removeDurably(host.id)
                     database.runInTransaction {
                         database.groups().removeHost("traditional", "", host.id)
@@ -85,6 +87,7 @@ internal class TraditionalHostRepository(private val context: Context, scope: Co
 
     suspend fun removeTailnetMetadata(profileId: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
+            desktopSecrets.deleteProfile(profileId)
             database.runInTransaction {
                 database.groups().removeScope(profileId)
                 database.pins().removeScope(profileId)
@@ -114,6 +117,11 @@ internal class TraditionalHostRepository(private val context: Context, scope: Co
                 tailnetProfileId = config.tailnetProfileId ?: activeProfileId(),
             ) else config.copy(tailnetProfileId = null)
             val encrypted = profiles.encrypt(scoped)
+            if (existing != null) {
+                val old = profiles.load(existing.id)
+                if (old?.host != scoped.host || old.transport != scoped.transport || old.tailnetProfileId != scoped.tailnetProfileId)
+                    desktopSecrets.deleteHost(existing.id)
+            }
             database.hosts().save(TraditionalHostEntity(host.id, host.name, encrypted, false))
             recover()
             host

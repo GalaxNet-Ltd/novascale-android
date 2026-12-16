@@ -1,0 +1,5 @@
+<resources>
+    <string name="terminal_find">在终端中查找</string>
+    <string name="terminal_find_screen">在当前屏幕中查找</string>
+    <string name="terminal_find_failed">请细化搜索</string>
+</resources>

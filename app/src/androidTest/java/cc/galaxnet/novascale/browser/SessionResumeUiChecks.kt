@@ -20,6 +20,10 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Exercises the real launcher/task path without credentials or a remote connection. */
 internal object SessionResumeUiChecks {
+    @Suppress("DEPRECATION")
+    private fun ActivityManager.RecentTaskInfo.compatId(): Int =
+        if (android.os.Build.VERSION.SDK_INT >= 29) taskId else id
+
     fun backgroundAndResume(test: Instrumentation, activity: androidx.activity.ComponentActivity, backgroundMs: Long = 0) {
         fun awaitState(message: String, check: () -> Boolean) {
             repeat(150) { if (check()) return; Thread.sleep(100) }
@@ -28,7 +32,7 @@ internal object SessionResumeUiChecks {
         check(test.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
         awaitState("background") { !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
         if (backgroundMs > 0) Thread.sleep(backgroundMs)
-        activity.getSystemService(ActivityManager::class.java).appTasks.single { it.taskInfo.taskId == activity.taskId }.moveToFront()
+        activity.getSystemService(ActivityManager::class.java).appTasks.single { it.taskInfo.compatId() == activity.taskId }.moveToFront()
         awaitState("foreground") { activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && activity.hasWindowFocus() }
         test.waitForIdleSync()
     }
@@ -109,7 +113,7 @@ internal object SessionResumeUiChecks {
                 "Session notification created a new main screen"
             }
             background(main)
-            context.getSystemService(ActivityManager::class.java).appTasks.single { it.taskInfo.taskId == main.taskId }.moveToFront()
+            context.getSystemService(ActivityManager::class.java).appTasks.single { it.taskInfo.compatId() == main.taskId }.moveToFront()
             until("Recents resumed the same screen") { resumed.get() === main }
             check(navigation.uiState.value.destination == destination)
 

@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.Flow
 internal const val PRO_PRODUCT_ID = "novascale_pro_lifetime"
 
 internal enum class ProFeature(val freeAllowance: Int) {
-    TAILNETS(1), HOST_GROUPS(3), HERDR_VISITS(3),
+    TAILNETS(1), HOST_GROUPS(3), HERDR_VISITS(3), DESKTOP_VISITS(3),
 }
 
 /** Commercial policy is deliberately public and independent of transport/resource limits. */

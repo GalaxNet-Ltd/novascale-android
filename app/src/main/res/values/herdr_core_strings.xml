@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 NovaScale contributors. SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="herdr_core_title">Herdr Core</string>
+    <string name="herdr_core_more">More</string>
+    <string name="herdr_core_new_on">New terminal on %1$s</string>
+    <string name="herdr_core_subtitle">Remote terminals</string>
+    <string name="herdr_core_choose">Herdr Core terminals</string>
+    <string name="herdr_core_empty">No live terminals in the default session.</string>
+    <string name="herdr_core_new">New terminal</string>
+    <string name="herdr_core_confirm">Start a shell on %1$s? It will keep running after you detach.</string>
+    <string name="herdr_core_create">Create</string>
+    <string name="herdr_core_executable">Herdr Core executable</string>
+    <string name="herdr_core_executable_help">Leave blank to find hc automatically or enter its full path on the host.</string>
+    <string name="herdr_core_invalid_executable">Enter an absolute path to hc without line breaks.</string>
+    <string name="herdr_core_target_missing">This terminal is no longer available on the same Herdr Core server. Choose a terminal to continue.</string>
+    <string name="herdr_core_create_unknown">The server did not confirm creation. Check the terminal list before creating another shell.</string>
+    <string name="herdr_core_timeout">Herdr Core did not respond in time. Check the connection and try again.</string>
+    <string name="herdr_core_invalid_inventory">Could not read the Herdr Core terminal list. Check the server version and refresh.</string>
+    <string name="herdr_core_terminals">Terminals</string>
+    <string name="herdr_core_inbox">Inbox</string>
+    <string name="herdr_core_inbox_empty">No agent activity to show.</string>
+    <string name="herdr_core_spaces">Spaces</string>
+    <string name="herdr_core_spaces_empty">No spaces on this server.</string>
+    <string name="herdr_core_machines">Machines</string>
+    <string name="herdr_core_machines_empty">No registered machines.</string>
+    <string name="herdr_core_pinned">Pinned</string>
+    <string name="herdr_core_pins_empty">Pin a terminal to see it here.</string>
+    <string name="herdr_core_new_in">Create a terminal in %1$s</string>
+    <string name="herdr_core_connecting">Connecting</string>
+    <string name="herdr_core_needs_login">Sign-in required</string>
+    <string name="herdr_core_offline">Unreachable</string>
+    <string name="herdr_core_failed">Failed</string>
+    <string name="herdr_core_pin">Pin %1$s</string>
+    <string name="herdr_core_unpin">Unpin %1$s</string>
+    <string name="herdr_core_pin_error">Could not update the pinned terminal. Try again.</string>
+    <string name="herdr_core_space_destination">In space %1$s</string>
+    <string name="herdr_core_name">Name (optional)</string>
+    <string name="herdr_core_directory">Working directory (optional)</string>
+    <string name="herdr_core_creation_help">Use up to 32 lowercase letters, numbers, dots, hyphens or underscores for the name. The directory must be an absolute path.</string>
+    <string name="herdr_core_switch">Switch terminal</string>
+    <string name="herdr_core_upload">Upload file</string>
+    <string name="herdr_core_uploading">Uploading file…</string>
+    <string name="herdr_core_uploaded">File uploaded</string>
+    <string name="herdr_core_upload_cancel">Cancel upload</string>
+    <string name="herdr_core_upload_stale">The terminal changed. Select the file again to upload it to the current terminal.</string>
+    <string name="herdr_core_upload_failed">Could not upload this file. Check the file and try again.</string>
+    <string name="herdr_core_upload_unknown">The server did not confirm the upload. Check the destination before trying again.</string>
+    <string name="herdr_core_upload_size">Choose a file no larger than 8 MiB.</string>
+</resources>

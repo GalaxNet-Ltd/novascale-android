@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 NovaScale contributors. SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="herdr_core_title">Herdr Core</string>
+    <string name="herdr_core_more">更多</string>
+    <string name="herdr_core_new_on">在 %1$s 上新增終端機</string>
+    <string name="herdr_core_subtitle">遠端終端機</string>
+    <string name="herdr_core_choose">Herdr Core 終端機</string>
+    <string name="herdr_core_empty">預設工作階段中沒有執行中的終端機。</string>
+    <string name="herdr_core_new">新增終端機</string>
+    <string name="herdr_core_confirm">要在 %1$s 上啟動 shell 嗎？中斷連線後，shell 會繼續執行。</string>
+    <string name="herdr_core_create">建立</string>
+    <string name="herdr_core_executable">Herdr Core 執行檔</string>
+    <string name="herdr_core_executable_help">留空可自動尋找 hc，也可以輸入它在主機上的完整路徑。</string>
+    <string name="herdr_core_invalid_executable">請輸入不含換行符號的 hc 絕對路徑。</string>
+    <string name="herdr_core_target_missing">這台 Herdr Core 伺服器上的原終端機已無法使用。請選擇終端機以繼續。</string>
+    <string name="herdr_core_create_unknown">伺服器未確認建立結果。再次建立前，請先檢查終端機列表。</string>
+    <string name="herdr_core_timeout">Herdr Core 回應逾時。請檢查連線後再試。</string>
+    <string name="herdr_core_invalid_inventory">無法讀取 Herdr Core 終端機列表。請檢查伺服器版本並重新整理。</string>
+    <string name="herdr_core_terminals">終端機</string>
+    <string name="herdr_core_inbox">收件匣</string>
+    <string name="herdr_core_inbox_empty">目前沒有代理程式活動。</string>
+    <string name="herdr_core_spaces">空間</string>
+    <string name="herdr_core_spaces_empty">此伺服器沒有空間。</string>
+    <string name="herdr_core_machines">電腦</string>
+    <string name="herdr_core_machines_empty">沒有已註冊的電腦。</string>
+    <string name="herdr_core_pinned">已置頂</string>
+    <string name="herdr_core_pins_empty">將終端機置頂後會顯示在這裡。</string>
+    <string name="herdr_core_new_in">在 %1$s 中新增終端機</string>
+    <string name="herdr_core_connecting">正在連線</string>
+    <string name="herdr_core_needs_login">需要登入</string>
+    <string name="herdr_core_offline">無法連線</string>
+    <string name="herdr_core_failed">失敗</string>
+    <string name="herdr_core_pin">置頂 %1$s</string>
+    <string name="herdr_core_unpin">取消置頂 %1$s</string>
+    <string name="herdr_core_pin_error">無法更新置頂終端機。請再試一次。</string>
+    <string name="herdr_core_space_destination">所在空間為 %1$s</string>
+    <string name="herdr_core_name">名稱（選填）</string>
+    <string name="herdr_core_directory">工作目錄（選填）</string>
+    <string name="herdr_core_creation_help">名稱最多可包含 32 個小寫英文字母、數字、英文句點、連字號或底線。目錄必須為絕對路徑。</string>
+    <string name="herdr_core_switch">切換終端機</string>
+    <string name="herdr_core_upload">上傳檔案</string>
+    <string name="herdr_core_uploading">正在上傳檔案…</string>
+    <string name="herdr_core_uploaded">檔案已上傳</string>
+    <string name="herdr_core_upload_cancel">取消上傳</string>
+    <string name="herdr_core_upload_stale">終端機已切換。若要上傳至目前的終端機，請重新選擇檔案。</string>
+    <string name="herdr_core_upload_failed">無法上傳此檔案。請檢查檔案並再試一次。</string>
+    <string name="herdr_core_upload_unknown">伺服器未確認上傳結果。請先檢查目的目錄再試一次。</string>
+    <string name="herdr_core_upload_size">請選擇不超過 8 MiB 的檔案。</string>
+</resources>

@@ -1,0 +1,13 @@
+<resources>
+    <string name="desktop_key_escape">Esc 退出键</string>
+    <string name="desktop_key_tab">Tab 制表键</string>
+    <string name="desktop_key_control">Ctrl 控制键</string>
+    <string name="desktop_key_alt">Alt 键</string>
+    <string name="desktop_key_option">Option 键</string>
+    <string name="desktop_key_windows">Windows 键</string>
+    <string name="desktop_key_command">Command 键</string>
+    <string name="desktop_key_super">Super 键</string>
+    <string name="desktop_key_delete">向前删除</string>
+    <string name="desktop_key_enter">回车键</string>
+    <string name="desktop_key_alone">单独按下%1$s</string>
+</resources>
