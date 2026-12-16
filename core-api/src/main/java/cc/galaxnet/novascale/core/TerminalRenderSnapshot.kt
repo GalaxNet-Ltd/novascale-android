@@ -21,7 +21,7 @@ data class TerminalRenderSnapshot(
 ) {
     /** Mode bits from Ghostty's active screen; no escape-sequence parsing in the UI. */
     val bracketedPasteEnabled: Boolean get() = mouseFlags and 256 != 0
-    val keyboardEnhancementFlags: Int get() = (mouseFlags ushr 9) and (KITTY_KEYBOARD_MASK or MODIFY_OTHER_KEYS_2)
+    val keyboardEnhancementFlags: Int get() = (mouseFlags ushr 9) and (KITTY_KEYBOARD_MASK or MODIFY_OTHER_KEYS_2 or APPLICATION_CURSOR_KEYS)
 
     init {
         require(columns > 0)

@@ -50,6 +50,7 @@ import cc.galaxnet.novascale.remote.HostKeyConfirmationDialog
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.terminal.NovaTerminalView
 import cc.galaxnet.novascale.terminalfeature.TerminalAccessoryKeyboard
+import cc.galaxnet.novascale.terminalfeature.TerminalPanelState
 import cc.galaxnet.novascale.terminalfeature.TerminalFind
 import cc.galaxnet.novascale.terminalfeature.TerminalFindBar
 import cc.galaxnet.novascale.terminalfeature.TerminalSettings
@@ -72,6 +73,7 @@ internal fun HerdrScreen(
     onDetach: () -> Unit,
     onClose: () -> Unit,
     hostName: String = config.host,
+    onKeyOrder: (List<String>) -> Unit = {},
 ) {
     val state by androidx.compose.runtime.key(controller) { controller.state.collectAsStateWithLifecycle() }
     if (state.stoppedByService) {
@@ -96,12 +98,16 @@ internal fun HerdrScreen(
     var terminal by remember(controller) { mutableStateOf<NovaTerminalView?>(null) }
     var initialInputView by remember(controller) { mutableStateOf<NovaTerminalView?>(null) }
     var terminalFocused by remember(controller) { mutableStateOf(false) }
-    val accessoryVisible = imeVisible && terminalFocused
+    // A resize can temporarily invalidate the frame. Keep the custom panel through
+    // that gap, but never carry it across a session, pane or recovery boundary.
+    val panel = remember(controller, state.coreTarget, state.sessionName, state.navigation.focusedPaneId,
+        state.recovering, state.connected) { TerminalPanelState() }
+    val accessoryVisible = (imeVisible || panel.active) && terminalFocused
     var displayedTarget by remember(controller) { mutableStateOf<HerdrInputTarget?>(null) }
     var closeRequested by remember { mutableStateOf(false) }
-    var control by remember { mutableStateOf(false) }
-    var alt by remember { mutableStateOf(false) }
-    var shift by remember { mutableStateOf(false) }
+    var control by remember(panel) { mutableStateOf(false) }
+    var alt by remember(panel) { mutableStateOf(false) }
+    var shift by remember(panel) { mutableStateOf(false) }
     var restoreTerminalFocus by remember { mutableStateOf(false) }
     var selectedSession by rememberSaveable(controller) { mutableStateOf("default") }
     var coreSection by remember(controller, state.coreTarget) { mutableStateOf<CoreSection?>(null) }
@@ -279,7 +285,7 @@ internal fun HerdrScreen(
             }
         }
         Surface(Modifier.fillMaxSize(), color = chrome.background, contentColor = chrome.foreground) {
-            Column(Modifier.fillMaxSize().imePadding()) {
+            Column(if (panel.active) Modifier.fillMaxSize() else Modifier.fillMaxSize().imePadding()) {
                 val canUpload = documentTicket == null && controller.uploadTarget() != null
                 if (find.active) {
                     TerminalFindBar(find, chrome, state.snapshotTarget?.sessionId, state.snapshotTarget?.epoch,
@@ -354,19 +360,28 @@ internal fun HerdrScreen(
                         },
                     )
                 }
-                if (!find.active && accessoryVisible) TerminalAccessoryKeyboard(
-                    colors = chrome, controlActive = control, altActive = alt, shiftActive = shift,
-                    bracketedPasteEnabled = state.snapshot?.bracketedPasteEnabled == true,
-                    keyboardFlags = state.snapshot?.keyboardEnhancementFlags ?: 0,
-                    onDetach = detach, onCloseSession = { closeRequested = true },
-                    onModifiersChanged = { ctrl, nextAlt, nextShift ->
-                        control = ctrl; alt = nextAlt; shift = nextShift
-                        terminal?.setOneShotModifiers(ctrl, nextAlt, nextShift)
-                    },
-                    onSend = { controller.send(it, displayedTarget) }, onPaste = { terminal?.pasteFromClipboard() },
-                    onKeepTerminalFocus = { terminal?.requestTerminalInput(showSoftwareKeyboard = false) },
-                    onCollapseInput = { terminal?.releaseTerminalInput(); keyboard?.hide() },
-                )
+                val inputTarget = state.snapshotTarget
+                if (!find.active && accessoryVisible) androidx.compose.runtime.key(panel) {
+                    TerminalAccessoryKeyboard(
+                        panel = panel, keyOrder = settings.keyOrder, onKeyOrder = onKeyOrder,
+                        onShowKeyboard = { terminal?.requestTerminalInput(true) },
+                        colors = chrome, controlActive = control, altActive = alt, shiftActive = shift,
+                        bracketedPasteEnabled = state.snapshot?.bracketedPasteEnabled == true,
+                        keyboardFlags = state.snapshot?.keyboardEnhancementFlags ?: 0,
+                        onDetach = detach, onCloseSession = { closeRequested = true },
+                        onModifiersChanged = { ctrl, nextAlt, nextShift ->
+                            control = ctrl; alt = nextAlt; shift = nextShift
+                            terminal?.setOneShotModifiers(ctrl, nextAlt, nextShift)
+                        },
+                        onSend = { bytes ->
+                            if (inputTarget != null && displayedTarget == inputTarget && controller.state.value.snapshotTarget == inputTarget) {
+                                terminal?.sendAccessoryInput(bytes)
+                            }
+                        }, onPaste = { terminal?.pasteFromClipboard() },
+                        onKeepTerminalFocus = { terminal?.requestTerminalInput(showSoftwareKeyboard = false) },
+                        onCollapseInput = { terminal?.releaseTerminalInput(); keyboard?.hide() },
+                    )
+                }
             }
         }
     }

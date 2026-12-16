@@ -941,6 +941,7 @@ internal fun NovaScaleApp(
                     terminalSettings = terminalSettingsState.settings,
                     terminalTheme = terminalSettingsState.selectedTheme,
                     onTerminalFontSize = terminalSettingsViewModel::setFontSize,
+                    onKeyOrder = terminalSettingsViewModel::setKeyOrder,
                     onExit = { navigation.open(AppDestination.TraditionalHostDetail(current.host)) },
                     onOpenNewWindow = { context.startActivity(TerminalWindowIntent.create(context, current.peer, current.sessionKey)) },
                     onEditSshSettings = { navigation.open(SshEditor.Traditional(current.host)) },
@@ -967,6 +968,7 @@ internal fun NovaScaleApp(
                         hostName = current.host.name,
                         settings = terminalSettingsState.settings,
                         theme = terminalSettingsState.selectedTheme,
+                        onKeyOrder = terminalSettingsViewModel::setKeyOrder,
                         onDetach = { navigation.open(AppDestination.TraditionalHostDetail(current.host)) },
                         onClose = {
                             herdrControllers.remove(current.controllerKey)?.controller?.close()
@@ -987,6 +989,7 @@ internal fun NovaScaleApp(
                         hostName = current.peer.displayName,
                         settings = terminalSettingsState.settings,
                         theme = terminalSettingsState.selectedTheme,
+                        onKeyOrder = terminalSettingsViewModel::setKeyOrder,
                         onDetach = { navigation.open(AppDestination.Host(current.peer)) },
                         onClose = {
                             herdrControllers.remove(current.controllerKey)?.controller?.close()
@@ -1008,6 +1011,7 @@ internal fun NovaScaleApp(
                     terminalSettings = terminalSettingsState.settings,
                     terminalTheme = terminalSettingsState.selectedTheme,
                     onTerminalFontSize = terminalSettingsViewModel::setFontSize,
+                    onKeyOrder = terminalSettingsViewModel::setKeyOrder,
                     onExit = {
                         navigation.open(if (current.returnToHost) AppDestination.Host(current.peer) else null)
                     },

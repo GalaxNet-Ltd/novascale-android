@@ -1,0 +1,17 @@
+<resources>
+    <string name="terminal_special_keys">Special Keys</string>
+    <string name="terminal_key_reorder">Reorder</string>
+    <string name="terminal_key_reset">Reset</string>
+    <string name="terminal_key_move_hint">Drag or tap two keys</string>
+    <string name="terminal_key_earlier">Move earlier</string>
+    <string name="terminal_key_later">Move later</string>
+    <string name="terminal_page_up">Page up</string>
+    <string name="terminal_page_down">Page down</string>
+    <string name="terminal_home_key">Home key</string>
+    <string name="terminal_end_key">End key</string>
+    <string name="terminal_forward_delete">Forward delete</string>
+    <string name="terminal_quick_keys">Quick Keys</string>
+    <string name="terminal_enter_key">Enter</string>
+    <string name="terminal_show_keyboard">Show keyboard</string>
+    <string name="terminal_quick_hide">Hide Quick Keys</string>
+</resources>

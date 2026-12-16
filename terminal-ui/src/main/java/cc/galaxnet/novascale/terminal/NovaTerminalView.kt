@@ -229,6 +229,20 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         connection?.cancel(); connection = null
         restartInputIfFocused()
     }
+    /** A pending IME word precedes the accessory key in the same ordered write.
+     * Retire the old editor so a late commit cannot duplicate the word. */
+    fun sendAccessoryInput(bytes: ByteArray) {
+        if (finding || input == null || bytes.isEmpty()) return
+        val pending = connection?.takeComposition()
+        val payload = if (pending == null) bytes else {
+            resetImeEditor()
+            terminalTextInput(pending, TerminalKeyModifiers(), frame?.keyboardEnhancementFlags ?: 0) + bytes
+        }
+        clearSelection()
+        send(payload)
+        consumeModifiers()
+    }
+
     internal fun inputText(text: String, consumeOneShot: Boolean = true) {
         if (text.isEmpty()) return
         send(terminalTextInput(text, oneShot, frame?.keyboardEnhancementFlags ?: 0))
@@ -259,8 +273,8 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
             else -> null
         }
         val bytes = when {
-            navigation != null -> terminalNavigationInput(navigation, mods)
-            numbered != null -> ("\u001b[$numbered" + (if (mods.active) ";${mods.parameter}" else "") + "~").toByteArray()
+            navigation != null -> terminalNavigationInput(navigation, mods, flags)
+            numbered != null -> terminalNumberedInput(numbered, mods)
             code in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 -> terminalFunctionInput(code - KeyEvent.KEYCODE_F1 + 1, mods)
             text != null -> terminalTextInput(text, mods, flags)
             else -> {

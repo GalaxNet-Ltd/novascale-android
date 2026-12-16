@@ -61,10 +61,12 @@ internal class TerminalInputConnection(private val terminal: NovaTerminalView) :
         (event.action != KeyEvent.ACTION_DOWN || terminal.inputKey(event.keyCode, event))
     override fun performContextMenuAction(id: Int): Boolean = active && terminal.editAction(id)
     override fun closeConnection() { cancel(); super.closeConnection() }
+    fun takeComposition(): String? {
+        if (!active || buffer.isEmpty()) return null
+        return buffer.toString().also { reset() }
+    }
     fun commitBeforeShortcut(): Boolean {
-        if (!active || buffer.isEmpty()) return false
-        val value = buffer.toString()
-        reset()
+        val value = takeComposition() ?: return false
         // The caller is changing the modifier state; it owns the new selection.
         terminal.inputText(value, consumeOneShot = false)
         return true

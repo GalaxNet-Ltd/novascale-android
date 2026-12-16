@@ -1,0 +1,9 @@
+<!-- Copyright (C) 2026 NovaScale contributors. SPDX-License-Identifier: Apache-2.0 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M5,4 H19 Q22,4 22,7 V17 Q22,20 19,20 H5 Q2,20 2,17 V7 Q2,4 5,4 Z"
+        android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.8" />
+    <path android:pathData="M7,12 h0.1 M12,12 h0.1 M17,12 h0.1" android:strokeColor="#FF000000"
+        android:strokeWidth="2.6" android:strokeLineCap="round" />
+</vector>

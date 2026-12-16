@@ -20,7 +20,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -321,7 +321,8 @@ internal object HerdrLiveUiChecks {
                 activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 controller.connect(config, executable, name)
                 activity.setContent { NovaScaleTheme(darkTheme = false) {
-                    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    // Match the app scaffold. Only the keyboard owner consumes IME insets.
+                    Box(Modifier.fillMaxSize().systemBarsPadding()) {
                         if (showing.value) HerdrScreen(controller, config, appearance.value, theme.value,
                             onDetach = { showing.value = false }, onClose = { controller.close(); showing.value = false }, hostName = "Local Herdr fixture")
                         else Text("Detached fixture")
@@ -349,6 +350,14 @@ internal object HerdrLiveUiChecks {
             val keyboardSession = controller.state.value.snapshotTarget!!.sessionId
             var keyboardHeight = 0
             test.runOnMainSync { keyboardHeight = terminalView().height }
+            click(activity.getString(R.string.terminal_special_keys))
+            until("Herdr special keys replace the IME") {
+                !imeVisible() && find(activity.getString(R.string.terminal_key_reorder)) != null
+            }
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            keyboardAndAccessory(true)
+            ready()
+            check(controller.state.value.snapshotTarget?.sessionId == keyboardSession)
             click("Ctl")
             test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             keyboardAndAccessory(false)

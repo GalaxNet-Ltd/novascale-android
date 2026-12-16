@@ -9,6 +9,35 @@ import androidx.compose.ui.geometry.Offset
 import org.junit.Test
 
 class TerminalAccessorySequenceTest {
+    @Test fun keyOrderIsCompleteAndOnlyAllowsKnownKeys() {
+        assertEquals(46, DefaultTerminalKeys.distinct().size)
+        assertEquals(DefaultTerminalKeys, terminalKeyOrder(null))
+        assertEquals(DefaultTerminalKeys, terminalKeyOrder(DefaultTerminalKeys.joinToString(" ")))
+        val saved = terminalKeyOrder("Del / Del arbitrary\ntext F12 ~")
+        assertEquals(listOf("Del", "/", "F12", "~"), saved.take(4))
+        assertEquals(DefaultTerminalKeys.toSet(), saved.toSet())
+        assertEquals(46, saved.size)
+        val moved = saved.moveTerminalKey(0, 45)
+        assertEquals("Del", moved.last())
+        assertEquals(saved, moved.moveTerminalKey(45, 0))
+        assertEquals(moved, terminalKeyOrder(moved.joinToString(" ")))
+    }
+
+    @Test fun punctuationAndSpecialKeysAreInputRatherThanTheirLabels() {
+        fun press(key: String, ctrl: Boolean = false) =
+            terminalAccessorySequence(key, ctrl, false, navigation = false).decodeToString()
+        for (symbol in listOf("!", "=", "\\", "<", ">", "?", "^")) assertEquals(symbol, press(symbol))
+        assertEquals("\u001c", press("\\", true))
+        assertEquals("\u001e", press("^", true))
+        for ((key, code) in mapOf("PgUp" to 5, "PgDn" to 6, "Del" to 3)) {
+            assertEquals("\u001b[$code~", press(key))
+            assertEquals("\u001b[$code;5~", press(key, true))
+        }
+        assertEquals("\u001b[H", press("Home"))
+        assertEquals("\u001b[1;5F", press("End", true))
+        assertEquals("\r", press("\r"))
+    }
+
     @Test fun arrowPadUsesADeadZoneAndTheDominantDragAxis() {
         assertNull(terminalArrowDirection(Offset(7f, -7f), 8f))
         assertEquals(ArrowDirection.Left, terminalArrowDirection(Offset(-20f, 10f), 8f))

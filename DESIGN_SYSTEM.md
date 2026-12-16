@@ -215,12 +215,23 @@ complete row usable in landscape with enlarged text.
   windows use a compact navigation icon with direction feedback, hold-to-repeat, and
   tap-to-open discrete arrows; windows at least 600 dp wide show separate arrows.
   The second row pins Shift and bracketed-paste newline at the leading edge and
-  keyboard/accessory hide at the trailing edge. Only symbols and F1–F12 scroll
-  between those fixed controls. Modifiers invert their colors while selected
-  and apply once across accessory, IME, and hardware input.
-  Rows are 36 dp high, key labels use 12 sp medium system text, and icons use
-  16 dp artwork. The compact navigation target is 34 × 36 dp without a ring;
-  discrete arrow choices retain 48 dp height. Font scaling remains enabled.
+  Special Keys and Hide keyboard at the trailing edge. Symbols, F1–F12,
+  PgUp, PgDn, Home, End and forward Delete scroll together above a position
+  indicator. Modifiers invert their colors while selected and apply once
+  across accessory, IME, and hardware input. Rows are 36 dp high. Use 12 sp
+  medium system text for primary keys, 14 sp monospace text and at least
+  36 dp width for scrolling keys, and 16 dp icons. The compact navigation
+  target is 34 × 36 dp without a ring. Discrete arrow choices retain 48 dp
+  height. Font scaling remains enabled.
+- Special Keys temporarily uses the software keyboard’s space. Keep the editor
+  focused and the two rows available. One selection returns to typing. Back
+  or another tap on Special Keys cancels. Reorder supports holding and dragging,
+  tapping a source then destination, and TalkBack move actions. Changes and
+  Reset update one device-local order shared by the grid and strip. Use at
+  least 48 dp grid targets and enlarge them for scaled text.
+- Hold Hide keyboard to switch to Quick Keys. Keep 1, 2, 3, up, down, Enter
+  and the keyboard button on one row. Enter sends Return. Tapping the keyboard
+  button restores typing. Holding it or pressing Back dismisses Quick Keys.
 - Terminal chrome follows the active terminal palette; controls use transparent
   or subtly tinted surfaces so content remains dominant.
 
@@ -446,8 +457,9 @@ Cursor-shape selectors use onSurface or onPrimaryContainer with a clear selected
 border/checkmark. Their shape samples must stay legible in either app theme;
 the full terminal preview retains the selected terminal theme's actual colors.
 
-Herdr's accessory row follows the soft keyboard's visibility and terminal focus.
-It has no independent expanded/collapsed state. A new terminal presentation
+Herdr’s accessory follows terminal focus and software keyboard visibility,
+including while Special Keys or Quick Keys replaces the IME.
+A new terminal presentation
 requests input once, respecting hardware keyboards; later background returns or
 native navigation do not undo a deliberate dismissal. Back and Hide Keyboard
 hide both, clear one-shot modifiers and return the full area to the terminal.

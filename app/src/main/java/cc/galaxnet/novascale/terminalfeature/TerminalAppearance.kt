@@ -29,6 +29,7 @@ internal data class TerminalSettings(
     val advancedTerminalIntegration: Boolean = true,
     val showRemoteTitles: Boolean = true,
     val showCommandProgress: Boolean = true,
+    val keyOrder: List<String> = DefaultTerminalKeys,
 ) {
     val remoteTitlesEnabled: Boolean get() = advancedTerminalIntegration && showRemoteTitles
     val commandProgressEnabled: Boolean get() = advancedTerminalIntegration && showCommandProgress

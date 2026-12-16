@@ -8,6 +8,7 @@ import java.util.Locale
 // legacy image snapshots, so xterm mode 2 (bit 15) sits above that gap.
 internal const val KITTY_KEYBOARD_MASK = 0x1f
 internal const val MODIFY_OTHER_KEYS_2 = 1 shl 6
+internal const val APPLICATION_CURSOR_KEYS = 1 shl 7
 
 /** Shared by the accessory, Android IME and hardware keyboard paths. */
 data class TerminalKeyModifiers(
@@ -19,8 +20,19 @@ data class TerminalKeyModifiers(
     val active: Boolean get() = control || alt || shift
 }
 
-fun terminalNavigationInput(suffix: String, modifiers: TerminalKeyModifiers): ByteArray =
-    (if (modifiers.active) "\u001b[1;${modifiers.parameter}$suffix" else "\u001b[$suffix").toByteArray()
+fun terminalNavigationInput(suffix: String, modifiers: TerminalKeyModifiers, keyboardFlags: Int = 0): ByteArray {
+    val application = keyboardFlags and APPLICATION_CURSOR_KEYS != 0 && keyboardFlags and KITTY_KEYBOARD_MASK == 0
+    return when {
+        modifiers.active -> "\u001b[1;${modifiers.parameter}$suffix"
+        application -> "\u001bO$suffix"
+        else -> "\u001b[$suffix"
+    }.toByteArray()
+}
+
+fun terminalNumberedInput(code: Int, modifiers: TerminalKeyModifiers): ByteArray {
+    val parameter = if (modifiers.active) ";${modifiers.parameter}" else ""
+    return "\u001b[$code$parameter~".toByteArray()
+}
 
 fun terminalFunctionInput(number: Int, modifiers: TerminalKeyModifiers): ByteArray {
     require(number in 1..12)

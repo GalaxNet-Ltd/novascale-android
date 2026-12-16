@@ -21,6 +21,7 @@ import cc.galaxnet.novascale.terminalfeature.DEFAULT_TERMINAL_FONT_SIZE_SP
 import cc.galaxnet.novascale.terminalfeature.TerminalFontOption
 import cc.galaxnet.novascale.terminalfeature.TerminalCursorShapeOption
 import cc.galaxnet.novascale.terminalfeature.TerminalSettings
+import cc.galaxnet.novascale.terminalfeature.terminalKeyOrder
 import cc.galaxnet.novascale.terminalfeature.TerminalThemeCatalog
 import cc.galaxnet.novascale.terminalfeature.TerminalThemePalette
 import cc.galaxnet.novascale.terminalfeature.decodeImportedTerminalThemes
@@ -79,6 +80,7 @@ internal class AppPreferences(private val context: Context) {
 
     val terminalSettings: Flow<TerminalSettings> = context.novaScaleSettings.data.map { values ->
         TerminalSettings(
+            keyOrder = terminalKeyOrder(values[TERMINAL_KEYS]),
             themeId = values[TERMINAL_THEME] ?: TerminalThemeCatalog.default.id,
             fontId = values[TERMINAL_FONT] ?: TerminalFontOption.SYSTEM.id,
             fontSizeSp = values[TERMINAL_FONT_SIZE] ?: DEFAULT_TERMINAL_FONT_SIZE_SP,
@@ -115,6 +117,10 @@ internal class AppPreferences(private val context: Context) {
 
     suspend fun setTerminalFont(font: TerminalFontOption) {
         context.novaScaleSettings.edit { it[TERMINAL_FONT] = font.id }
+    }
+
+    suspend fun setTerminalKeyOrder(keys: List<String>) {
+        context.novaScaleSettings.edit { it[TERMINAL_KEYS] = keys.joinToString(" ") }
     }
 
     suspend fun setTerminalFontSize(fontSizeSp: Float) {
@@ -190,6 +196,7 @@ internal class AppPreferences(private val context: Context) {
         val ADVANCED_TERMINAL_INTEGRATION = booleanPreferencesKey("advanced_terminal_integration")
         val SHOW_REMOTE_TITLES = booleanPreferencesKey("show_remote_titles")
         val SHOW_COMMAND_PROGRESS = booleanPreferencesKey("show_command_progress")
+        val TERMINAL_KEYS = stringPreferencesKey("terminal_key_order")
         val TERMINAL_THEME = stringPreferencesKey("terminal_theme")
         val TERMINAL_FONT = stringPreferencesKey("terminal_font")
         val TERMINAL_FONT_SIZE = floatPreferencesKey("terminal_font_size")

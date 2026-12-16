@@ -81,7 +81,9 @@ Input mode bits 0–3 represent X10/normal/button/any-event mouse tracking, 4–
 SGR/UTF-8/urxvt/SGR-pixel mouse encoding, 8 bracketed paste, and 9–13 active
 Kitty keyboard flags. Bit 14 stays reserved for legacy image snapshots. Bit 15
 indicates xterm modifyOtherKeys level 2 and only affects key encoding with no
-active Kitty flags. Cursor styles use Ghostty's bar=0, block=1, underline=2,
+active Kitty flags. Bit 16 carries application cursor key mode (DECCKM).
+Unmodified arrows, Home and End use SS3 in that mode when Kitty keyboard
+flags are inactive. Cursor styles use Ghostty's bar=0, block=1, underline=2,
 hollow block=3 values; Android currently renders hollow as block and does not
 animate cursor blinking. Existing Android cursor-shape preferences still apply.
 

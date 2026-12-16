@@ -1,0 +1,17 @@
+<resources>
+    <string name="terminal_special_keys">特殊鍵</string>
+    <string name="terminal_key_reorder">重新排序</string>
+    <string name="terminal_key_reset">重置</string>
+    <string name="terminal_key_move_hint">拖移或依序點兩個鍵</string>
+    <string name="terminal_key_earlier">往前移</string>
+    <string name="terminal_key_later">往後移</string>
+    <string name="terminal_page_up">向上翻頁</string>
+    <string name="terminal_page_down">向下翻頁</string>
+    <string name="terminal_home_key">行首鍵</string>
+    <string name="terminal_end_key">行尾鍵</string>
+    <string name="terminal_forward_delete">向前刪除</string>
+    <string name="terminal_quick_keys">快速鍵</string>
+    <string name="terminal_enter_key">輸入鍵</string>
+    <string name="terminal_show_keyboard">顯示鍵盤</string>
+    <string name="terminal_quick_hide">隱藏快速鍵</string>
+</resources>

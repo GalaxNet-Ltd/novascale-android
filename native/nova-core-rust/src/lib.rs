@@ -574,7 +574,9 @@ fn native_terminal_probe<'local>(
             (b"\x1b[?1049l".as_slice(), 8 | 16 | 256 | (1 << 9)),
             (b"\x1bc".as_slice(), 0),
             (b"\x1b[>4;2m".as_slice(), 1 << 15),
-            (b"\x1b[>4m".as_slice(), 0),
+            (b"\x1b[?1h".as_slice(), (1 << 15) | (1 << 16)),
+            (b"\x1b[>4m".as_slice(), 1 << 16),
+            (b"\x1b[?1l".as_slice(), 0),
         ] {
             terminal.feed(input);
             let snapshot = terminal.snapshot_bytes();

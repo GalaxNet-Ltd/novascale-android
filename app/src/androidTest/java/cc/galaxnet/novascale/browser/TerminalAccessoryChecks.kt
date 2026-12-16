@@ -10,6 +10,9 @@ import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -26,6 +29,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import cc.galaxnet.novascale.core.TerminalRenderSnapshot
 import cc.galaxnet.novascale.terminal.NovaTerminalView
 import cc.galaxnet.novascale.terminalfeature.TerminalAccessoryKeyboard
+import cc.galaxnet.novascale.terminalfeature.DefaultTerminalKeys
 import cc.galaxnet.novascale.terminalfeature.TerminalChromeColors
 import cc.galaxnet.novascale.ui.NovaScaleTheme
 
@@ -38,6 +42,7 @@ internal object TerminalAccessoryChecks {
         val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
         val modes = mutableIntStateOf(0)
         val tab = mutableIntStateOf(1)
+        val order = mutableStateOf(DefaultTerminalKeys)
         val pasteEnabled = mutableStateOf(false)
         val owner = object : LifecycleOwner {
             val registry = LifecycleRegistry(this)
@@ -46,6 +51,7 @@ internal object TerminalAccessoryChecks {
         lateinit var terminal: NovaTerminalView
         test.runOnMainSync {
             owner.registry.currentState = Lifecycle.State.RESUMED
+            activity.enableEdgeToEdge()
             activity.setContent {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalDensity provides Density(density.density, 1.15f)) {
@@ -54,7 +60,7 @@ internal object TerminalAccessoryChecks {
                         var alt by remember(tab.intValue) { mutableStateOf(false) }
                         var shift by remember(tab.intValue) { mutableStateOf(false) }
                         val snapshot = TerminalRenderSnapshot(80, 24, emptyList(), mouseFlags = modes.intValue)
-                        Column(Modifier.width(339.dp).fillMaxHeight().safeDrawingPadding()) {
+                        Column(Modifier.width(339.dp).fillMaxHeight().systemBarsPadding()) {
                             AndroidView(factory = { context ->
                                 NovaTerminalView(context).also { terminal = it }
                             }, update = { view ->
@@ -74,7 +80,9 @@ internal object TerminalAccessoryChecks {
                                         control = c; alt = a; shift = s
                                         terminal.setOneShotModifiers(c, a, s)
                                     },
-                                    onSend = { sent += it.decodeToString() }, onPaste = {},
+                                    keyOrder = order.value, onKeyOrder = { order.value = it },
+                                    onShowKeyboard = { terminal.requestTerminalInput(true) },
+                                    onSend = { terminal.sendAccessoryInput(it) }, onPaste = {},
                                     onKeepTerminalFocus = { terminal.requestTerminalInput(showSoftwareKeyboard = false) },
                                     onCollapseInput = { terminal.releaseTerminalInput() },
                                 )
@@ -86,10 +94,13 @@ internal object TerminalAccessoryChecks {
         }
         test.waitForIdleSync()
 
-        fun find(node: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
-            if (node == null) return null
-            if (node.text?.toString() == label || node.contentDescription?.toString() == label) return node
-            for (i in 0 until node.childCount) find(node.getChild(i), label)?.let { return it }
+        fun find(node: AccessibilityNodeInfo?, label: String, below: Int = -1): AccessibilityNodeInfo? {
+            if (node == null || !node.refresh()) return null
+            if (node.text?.toString() == label || node.contentDescription?.toString() == label) {
+                val rect = Rect().also(node::getBoundsInScreen)
+                if (!rect.isEmpty && rect.centerY() > below) return node
+            }
+            for (i in 0 until node.childCount) find(node.getChild(i), label, below)?.let { return it }
             return null
         }
         fun localized(label: String): String = when (label) {
@@ -99,10 +110,10 @@ internal object TerminalAccessoryChecks {
             "Insert newline (requires bracketed paste)" -> activity.getString(R.string.terminal_insert_newline)
             else -> label
         }
-        fun bounds(label: String): Rect {
+        fun bounds(label: String, below: Int = -1): Rect {
             val target = localized(label)
             repeat(40) {
-                (find(test.uiAutomation.rootInActiveWindow, target) ?: test.uiAutomation.windows.firstNotNullOfOrNull { find(it.root, target) })?.let { node ->
+                (find(test.uiAutomation.focusedApplicationRoot(), target, below) ?: test.uiAutomation.windows.firstNotNullOfOrNull { find(it.root, target, below) })?.let { node ->
                     return Rect().also(node::getBoundsInScreen)
                 }
                 SystemClock.sleep(100)
@@ -113,7 +124,7 @@ internal object TerminalAccessoryChecks {
                 }
                 bitmap.recycle()
             }
-            error("Missing accessory control: $label")
+            error("Missing accessory control: $label below $below")
         }
         var downTime = 0L
         fun pointer(action: Int, x: Float, y: Float) {
@@ -122,8 +133,8 @@ internal object TerminalAccessoryChecks {
             test.sendPointerSync(event)
             event.recycle()
         }
-        fun click(label: String) {
-            val rect = bounds(label)
+        fun click(label: String, below: Int = -1) {
+            val rect = bounds(label, below)
             pointer(MotionEvent.ACTION_DOWN, rect.exactCenterX(), rect.exactCenterY())
             pointer(MotionEvent.ACTION_UP, rect.exactCenterX(), rect.exactCenterY())
             test.waitForIdleSync()
@@ -137,7 +148,7 @@ internal object TerminalAccessoryChecks {
         val primary = listOf("Esc", "Ctl", "Alt", "Tab", "Arrow navigation", activity.getString(R.string.cd_paste))
         val primaryBounds = primary.map(::bounds)
         val end = bounds(activity.getString(R.string.cd_hide_keyboard)).right
-        check(primaryBounds.all { it.left >= 0 && it.right <= end + 2 }) { "Primary keys overflow the compact viewport" }
+        check(primaryBounds.all { it.left >= 0 && it.right <= end + 2 }) { "Primary keys overflow the compact viewport: $primaryBounds vs $end" }
         val density = activity.resources.displayMetrics.density
         val detach = bounds(activity.getString(R.string.cd_detach_terminal))
         val paste = bounds(activity.getString(R.string.cd_paste))
@@ -258,11 +269,154 @@ internal object TerminalAccessoryChecks {
             terminal.onKeyDown(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
         }
         check(sent.toList() == listOf("Abc", "d", "\u001b[13;2u", "\u001b[1;2D", "\u001b[D")) { "Android input modifier paths: $sent" }
-        test.uiAutomation.takeScreenshot()?.let { bitmap ->
-            java.io.File(activity.cacheDir, "terminal-accessory-check.png").outputStream().use {
-                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        sent.clear()
+
+        fun waitIme(visible: Boolean) {
+            repeat(60) {
+                var matched = false
+                test.runOnMainSync {
+                    matched = ViewCompat.getRootWindowInsets(activity.window.decorView)
+                        ?.isVisible(WindowInsetsCompat.Type.ime()) == visible
+                }
+                if (matched) { SystemClock.sleep(350); settle(); return }
+                SystemClock.sleep(100)
             }
-            bitmap.recycle()
+            error("IME visibility did not reach $visible")
         }
+        fun hold(label: String) {
+            val r = bounds(label)
+            pointer(MotionEvent.ACTION_DOWN, r.exactCenterX(), r.exactCenterY())
+            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 250L)
+            pointer(MotionEvent.ACTION_UP, r.exactCenterX(), r.exactCenterY())
+            settle()
+        }
+        fun capture(name: String) {
+            test.uiAutomation.takeScreenshot()?.let { bitmap ->
+                java.io.File(activity.cacheDir, "terminal-accessory-$name.png").outputStream().use {
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                }
+                bitmap.recycle()
+            }
+        }
+        val keys = activity.getString(R.string.terminal_special_keys)
+        val reorder = activity.getString(R.string.terminal_key_reorder)
+        val hide = activity.getString(R.string.cd_hide_keyboard)
+        val show = activity.getString(R.string.terminal_show_keyboard)
+        val enter = activity.getString(R.string.terminal_enter_key)
+
+        // A normal punctuation tap must finish pending text once, before the key.
+        test.runOnMainSync { modes.intValue = 0 }
+        settle()
+        lateinit var oldInput: android.view.inputmethod.InputConnection
+        test.runOnMainSync {
+            oldInput = terminal.onCreateInputConnection(EditorInfo())
+            oldInput.setComposingText("你好", 1)
+        }
+        click("/")
+        test.runOnMainSync { check(!oldInput.commitText("你好", 1)) }
+        check(sent.toList() == listOf("你好/")) { "Composing word and accessory tap were not atomic" }
+        sent.clear()
+
+        // The grid takes the IME's space and preserves both the editor and one-shot modifiers.
+        test.runOnMainSync { terminal.requestTerminalInput(true) }
+        waitIme(true)
+        val beforeGrid = terminal.height
+        click("Ctl")
+        click(keys)
+        waitIme(false)
+        check(terminal.isFocused && kotlin.math.abs(terminal.height - beforeGrid) <= 3 * density) {
+            "Grid changed viewport or editor focus: $beforeGrid -> ${terminal.height}"
+        }
+        capture("grid")
+        click("_", bounds(reorder).centerY())
+        waitIme(true)
+        check(sent.single() == "\u001f" && terminal.isFocused)
+        sent.clear()
+        click("/")
+        check(sent.single() == "/")
+        sent.clear()
+
+        click(keys)
+        waitIme(false)
+        val gridTop = bounds(reorder).bottom
+        fun scrollGrid(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null || !node.refresh()) return false
+            if (node.isScrollable && Rect().also(node::getBoundsInScreen).centerY() > gridTop &&
+                node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
+            return (0 until node.childCount).any { scrollGrid(node.getChild(it)) }
+        }
+        for (attempt in 1..6) {
+            val root = test.uiAutomation.focusedApplicationRoot()
+            if (find(root, "^", gridTop) != null) break
+            check(scrollGrid(root)) { "Cannot scroll the special key grid" }
+            SystemClock.sleep(460)
+        }
+        capture("navigation")
+        click("^", gridTop)
+        waitIme(true)
+        check(sent.single() == "^")
+        sent.clear()
+        click(keys)
+        waitIme(false)
+        click(reorder)
+        val header = bounds(activity.getString(R.string.action_done))
+        val source = bounds("_", header.centerY())
+        val destination = bounds("/", header.centerY())
+        pointer(MotionEvent.ACTION_DOWN, source.exactCenterX(), source.exactCenterY())
+        SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 200L)
+        pointer(MotionEvent.ACTION_MOVE, destination.exactCenterX(), destination.exactCenterY())
+        settle()
+        pointer(MotionEvent.ACTION_UP, destination.exactCenterX(), destination.exactCenterY())
+        settle()
+        check(order.value.first() == "_") { "Drag failed to move the key" }
+        click(activity.getString(R.string.action_done))
+        waitIme(true)
+        check(bounds("_").centerX() < bounds("/").centerX() && sent.isEmpty())
+        click(keys)
+        waitIme(false)
+        click(reorder)
+        click(activity.getString(R.string.terminal_key_reset))
+        settle()
+        check(order.value == DefaultTerminalKeys && sent.isEmpty())
+        test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        waitIme(true)
+        check(sent.isEmpty())
+
+        // Holding consumes the eventual up event. Quick Enter is a real Return.
+        hold(hide)
+        waitIme(false)
+        capture("quick")
+        click("2")
+        click(activity.getString(R.string.terminal_arrow_down))
+        click(enter)
+        check(sent.toList() == listOf("2", "\u001b[B", "\r"))
+        sent.clear()
+        click(show)
+        waitIme(true)
+        hold(hide)
+        waitIme(false)
+        hold(show)
+        check(!terminal.isFocused && sent.isEmpty())
+
+        // Switch tabs during the grid tap. No callback from the old presentation may run.
+        click(keys)
+        settle()
+        val target = bounds("_", bounds(reorder).centerY())
+        pointer(MotionEvent.ACTION_DOWN, target.exactCenterX(), target.exactCenterY())
+        test.runOnMainSync { tab.intValue++ }
+        settle()
+        pointer(MotionEvent.ACTION_UP, target.exactCenterX(), target.exactCenterY())
+        settle()
+        check(sent.isEmpty() && find(test.uiAutomation.rootInActiveWindow, reorder) == null)
+
+        test.runOnMainSync { modes.intValue = 1 shl 16 }
+        settle()
+        click("Arrow navigation")
+        click("Left arrow")
+        test.runOnMainSync {
+            terminal.onKeyDown(KeyEvent.KEYCODE_MOVE_HOME, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MOVE_HOME))
+        }
+        check(sent.toList() == listOf("\u001bOD", "\u001bOH"))
+        capture("check")
     }
 }

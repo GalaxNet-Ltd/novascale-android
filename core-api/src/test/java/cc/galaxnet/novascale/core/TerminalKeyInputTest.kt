@@ -44,6 +44,17 @@ class TerminalKeyInputTest {
         assertEquals("\t", terminalTextInput("i", ctrl, 0).decodeToString())
     }
 
+    @Test fun applicationCursorModeAffectsUnmodifiedNavigationOnly() {
+        val flags = TerminalRenderSnapshot(80, 24, emptyList(), mouseFlags = 1 shl 16).keyboardEnhancementFlags
+        val plain = TerminalKeyModifiers()
+        for (suffix in listOf("A", "B", "C", "D", "H", "F")) {
+            assertEquals("\u001bO$suffix", terminalNavigationInput(suffix, plain, flags).decodeToString())
+            assertEquals("\u001b[1;2$suffix", terminalNavigationInput(suffix, plain.copy(shift = true), flags).decodeToString())
+            assertEquals("\u001b[$suffix", terminalNavigationInput(suffix, plain, flags or 1).decodeToString())
+        }
+        assertEquals("\u001b[3;7~", terminalNumberedInput(3, TerminalKeyModifiers(true, true)).decodeToString())
+    }
+
     @Test fun navigationCombinesAllModifierBits() {
         for (mask in 0..7) {
             val modifiers = TerminalKeyModifiers(mask and 4 != 0, mask and 2 != 0, mask and 1 != 0)

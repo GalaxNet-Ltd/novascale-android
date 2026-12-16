@@ -695,9 +695,30 @@ push/pop, alternate-screen isolation and reset, legacy/enhanced Shift+Tab,
 xterm `modifyOtherKeys` level 2 on the accessory, IME Shift+Enter, hardware
 Ctrl+Enter, Kitty precedence and return to the ordinary key encoding,
 bracketed newline, discrete arrows, drag direction/repeat/dead-zone, cancellation,
-tab disposal, simulated lifecycle suspension, and one-shot Shift through IME and hardware input. It uses synthetic
-text with no SSH login. Live Codex interaction and physical touch ergonomics
-remain device acceptance checks.
+tab disposal, simulated lifecycle suspension, and one-shot Shift through IME and
+hardware input. Use an emulator with a software keyboard enabled. The fixture
+uses synthetic text with no SSH login. It checks application cursor mode,
+pending IME text followed by punctuation, switching between the IME and
+Special Keys at the same height, Ctrl through grid selection, scrolling to
+the last symbol, dragging and resetting the order, Back, late touch release
+after a tab switch, and Quick Keys input and dismissal.
+
+For manual acceptance, use a plain shell, tmux and each native Herdr viewer.
+
+- Open the ellipsis key beside Hide keyboard. Tap Home, End, PgUp, PgDn and
+  Del in a remote editor. Verify forward deletion and Ctrl+End. Try a
+  composing Chinese or Japanese word followed by a slash.
+- Open Reorder. Move a key to the start by dragging across the scroll edge,
+  then by selecting a source and destination. Verify TalkBack move actions.
+  Check that no input reaches the terminal during reordering. Reopen a
+  different terminal and restart the app to verify the order, then Reset.
+- Hold Hide keyboard. Verify that 1, 2, 3, the arrows and Return work while
+  the keyboard stays hidden. Tap the keyboard button to resume typing.
+  Hold it to dismiss. Check that Back never detaches while a panel is open.
+- Repeat with enlarged text, a hardware keyboard, landscape and a wide window.
+  Verify that switching tabs, reconnecting, Find and leaving the app never
+  send a pending tap to a new target. Check real prompt selection and
+  physical touch ergonomics on a phone.
 
 This checks actual Ghostty DECSET/DECRST/reset mode snapshots, Android tap-to-SGR
 click, one-finger swipe-to-wheel, hold-and-drag with cancellation/release, two-finger right-click,

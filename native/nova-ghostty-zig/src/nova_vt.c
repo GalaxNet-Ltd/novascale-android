@@ -546,6 +546,7 @@ static bool capture(Terminal *t) {
     bool modify_other_keys = false;
     if (ghostty_terminal_get(t->terminal, GHOSTTY_TERMINAL_DATA_MODIFY_OTHER_KEYS_STATE_2,
             &modify_other_keys) == GHOSTTY_SUCCESS && modify_other_keys) t->modes |= 1u << 15;
+    if (mode(t, GHOSTTY_MODE_CURSOR_KEYS)) t->modes |= 1u << 16;
     t->previous_frame = t->frame_revision; t->frame_revision = revision;
     t->needs_capture = false; t->capture_failed = false;
     ghostty_render_state_clean(t->render);

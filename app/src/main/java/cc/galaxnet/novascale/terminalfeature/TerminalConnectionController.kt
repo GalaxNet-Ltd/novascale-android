@@ -159,7 +159,7 @@ internal class TerminalConnectionController(
         val session = activeShell(target) ?: return false
         if (!isPresented || bytes.isEmpty()) return false
         // JNI can wait for available queue space. Rust rechecks the captured shell epoch.
-        scope.launch(Dispatchers.IO) { session.sendInput(bytes, target.epoch) }
+        scope.launch(inputDispatcher) { session.sendInput(bytes, target.epoch) }
         return true
     }
     private data class Geometry(val columns: Int = 80, val rows: Int = 24, val cellWidth: Int = 8, val cellHeight: Int = 16)
@@ -364,12 +364,15 @@ internal class TerminalConnectionController(
         }
     }
 
+    // Keep rapid key presses in dispatch order, including a Quick Keys choice followed by Enter.
+    private val inputDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     override fun send(bytes: ByteArray) {
         val session = nativeSession ?: return
         if (bytes.isEmpty() || !mutableState.value.connected) return
         // A queued paste for a remote client must never reach its replacement shell.
         val epoch = shellEpoch
-        scope.launch(Dispatchers.IO) { session.sendInput(bytes, epoch) }
+        scope.launch(inputDispatcher) { session.sendInput(bytes, epoch) }
     }
 
     override fun resize(newColumns: Int, newRows: Int) =

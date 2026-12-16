@@ -144,6 +144,7 @@ internal fun TerminalScreen(
     onExit: () -> Unit,
     onOpenNewWindow: () -> Unit,
     onEditSshSettings: () -> Unit,
+    onKeyOrder: (List<String>) -> Unit = {},
 ) {
     val chrome = remember(terminalTheme) { terminalTheme.chromeColors() }
     val group = remember(terminalSessions, sessionKey, initialConfig) {
@@ -196,9 +197,9 @@ internal fun TerminalScreen(
         mutableStateOf<Pair<Int, NovaTerminalView>?>(null)
     }
     var terminalInputCollapsed by remember(selectedTabId) { mutableStateOf(false) }
-    var controlActive by remember(selectedTabId) { mutableStateOf(false) }
-    var altActive by remember(selectedTabId) { mutableStateOf(false) }
-    var shiftActive by remember(selectedTabId) { mutableStateOf(false) }
+    var controlActive by remember(selectedTabId, state.inputTarget) { mutableStateOf(false) }
+    var altActive by remember(selectedTabId, state.inputTarget) { mutableStateOf(false) }
+    var shiftActive by remember(selectedTabId, state.inputTarget) { mutableStateOf(false) }
     LaunchedEffect(state.connected) {
         if (!state.connected) {
             controlActive = false
@@ -506,6 +507,7 @@ internal fun TerminalScreen(
                                 onInput = controller::send,
                                 onResize = null,
                                 resizeToken = tab.id,
+                                inputToken = displayed?.input ?: tab.id,
                                 onResizePixels = { columns, rows, cellWidth, cellHeight ->
                                     group.resizeFromView(tab.id, viewAttachmentId, columns, rows, cellWidth, cellHeight)
                                 },
@@ -545,6 +547,7 @@ internal fun TerminalScreen(
                             onInput = controller::send,
                             onResize = null,
                             resizeToken = tab.id,
+                            inputToken = displayed?.input ?: tab.id,
                             onResizePixels = { columns, rows, cellWidth, cellHeight ->
                                 group.resizeFromView(tab.id, viewAttachmentId, columns, rows, cellWidth, cellHeight)
                             },
@@ -576,8 +579,11 @@ internal fun TerminalScreen(
                 )
             }
             if (!terminalInputCollapsed && !find.active) {
-                key(selectedTabId) {
+                key(selectedTabId, state.inputTarget) {
                     TerminalAccessoryKeyboard(
+                        keyOrder = terminalSettings.keyOrder,
+                        onKeyOrder = onKeyOrder,
+                        onShowKeyboard = { if (stillSelected()) terminalView?.requestTerminalInput(true) },
                         colors = chrome,
                         controlActive = controlActive,
                         altActive = altActive,
@@ -592,7 +598,7 @@ internal fun TerminalScreen(
                             shiftActive = shift
                             terminalView?.setOneShotModifiers(control, alt, shift)
                         },
-                        onSend = controller::send,
+                        onSend = { bytes -> if (stillSelected()) terminalView?.sendAccessoryInput(bytes) },
                         onPaste = {
                             if (stillSelected()) terminalView?.pasteFromClipboard { clip ->
                                 terminalClipboardPaste(clip) { uri, image ->

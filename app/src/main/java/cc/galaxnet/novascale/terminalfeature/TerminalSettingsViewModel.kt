@@ -65,6 +65,10 @@ internal class TerminalSettingsViewModel(
         viewModelScope.launch { preferences.setTerminalFont(font) }
     }
 
+    fun setKeyOrder(keys: List<String>) {
+        viewModelScope.launch { preferences.setTerminalKeyOrder(keys) }
+    }
+
     fun setFontSize(fontSizeSp: Float) {
         viewModelScope.launch { preferences.setTerminalFontSize(fontSizeSp) }
     }
