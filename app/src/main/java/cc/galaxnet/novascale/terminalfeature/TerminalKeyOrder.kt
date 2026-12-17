@@ -18,3 +18,11 @@ internal fun List<String>.moveTerminalKey(from: Int, to: Int): List<String> {
     if (from !in indices || to !in indices || from == to) return this
     return toMutableList().apply { add(to, removeAt(from)) }
 }
+
+// Both edges of a seam must open the same gap. The middle third of a key
+// targets its position directly, including when returning to the start.
+internal fun terminalKeyDropIndex(gap: Int, hovered: Int, fractionFromStart: Float): Int = when {
+    hovered > gap && fractionFromStart < 1f / 3 -> hovered - 1
+    hovered < gap && fractionFromStart > 2f / 3 -> hovered + 1
+    else -> hovered
+}

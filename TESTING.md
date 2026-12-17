@@ -700,15 +700,18 @@ hardware input. Use an emulator with a software keyboard enabled. The fixture
 uses synthetic text with no SSH login. It checks application cursor mode,
 pending IME text followed by punctuation, switching between the IME and
 Special Keys at the same height, Ctrl through grid selection, scrolling to
-the last symbol, dragging and resetting the order, Back, late touch release
-after a tab switch, and Quick Keys input and dismissal.
+the last symbol, live insertion in both directions, canceled drags, edge
+scrolling to the final position, two-tap reordering, Reset, Back, late touch
+release after a tab switch, and Quick Keys input and dismissal.
 
 For manual acceptance, use a plain shell, tmux and each native Herdr viewer.
 
 - Open the ellipsis key beside Hide keyboard. Tap Home, End, PgUp, PgDn and
   Del in a remote editor. Verify forward deletion and Ctrl+End. Try a
   composing Chinese or Japanese word followed by a slash.
-- Open Reorder. Move a key to the start by dragging across the scroll edge,
+- Open Reorder. With the default layout, hold `/` and drag it between
+  `_` and `|`. Check that `-` and `_` slide left before release. Drop to
+  get `- _ / |`. Move a key to the start by dragging across the scroll edge,
   then by selecting a source and destination. Verify TalkBack move actions.
   Check that no input reaches the terminal during reordering. Reopen a
   different terminal and restart the app to verify the order, then Reset.

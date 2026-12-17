@@ -43,6 +43,7 @@ internal object TerminalAccessoryChecks {
         val modes = mutableIntStateOf(0)
         val tab = mutableIntStateOf(1)
         val order = mutableStateOf(DefaultTerminalKeys)
+        var orderWrites = 0
         val pasteEnabled = mutableStateOf(false)
         val owner = object : LifecycleOwner {
             val registry = LifecycleRegistry(this)
@@ -80,7 +81,7 @@ internal object TerminalAccessoryChecks {
                                         control = c; alt = a; shift = s
                                         terminal.setOneShotModifiers(c, a, s)
                                     },
-                                    keyOrder = order.value, onKeyOrder = { order.value = it },
+                                    keyOrder = order.value, onKeyOrder = { orderWrites++; order.value = it },
                                     onShowKeyboard = { terminal.requestTerminalInput(true) },
                                     onSend = { terminal.sendAccessoryInput(it) }, onPaste = {},
                                     onKeepTerminalFocus = { terminal.requestTerminalInput(showSoftwareKeyboard = false) },
@@ -339,16 +340,17 @@ internal object TerminalAccessoryChecks {
         click(keys)
         waitIme(false)
         val gridTop = bounds(reorder).bottom
-        fun scrollGrid(node: AccessibilityNodeInfo?): Boolean {
-            if (node == null || !node.refresh()) return false
-            if (node.isScrollable && Rect().also(node::getBoundsInScreen).centerY() > gridTop &&
-                node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true
-            return (0 until node.childCount).any { scrollGrid(node.getChild(it)) }
+        fun keyGrid(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null || !node.refresh()) return null
+            if (node.isScrollable && Rect().also(node::getBoundsInScreen).centerY() > gridTop) return node
+            return (0 until node.childCount).firstNotNullOfOrNull { keyGrid(node.getChild(it)) }
         }
         for (attempt in 1..6) {
             val root = test.uiAutomation.focusedApplicationRoot()
             if (find(root, "^", gridTop) != null) break
-            check(scrollGrid(root)) { "Cannot scroll the special key grid" }
+            check(keyGrid(root)?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true) {
+                "Cannot scroll the special key grid"
+            }
             SystemClock.sleep(460)
         }
         capture("navigation")
@@ -360,24 +362,87 @@ internal object TerminalAccessoryChecks {
         waitIme(false)
         click(reorder)
         val header = bounds(activity.getString(R.string.action_done))
-        val source = bounds("_", header.centerY())
-        val destination = bounds("/", header.centerY())
-        pointer(MotionEvent.ACTION_DOWN, source.exactCenterX(), source.exactCenterY())
-        SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 200L)
-        pointer(MotionEvent.ACTION_MOVE, destination.exactCenterX(), destination.exactCenterY())
-        settle()
-        pointer(MotionEvent.ACTION_UP, destination.exactCenterX(), destination.exactCenterY())
-        settle()
-        check(order.value.first() == "_") { "Drag failed to move the key" }
+        fun cell(key: String) = bounds(key, header.centerY())
+        fun beginDrag(key: String) {
+            val source = cell(key)
+            pointer(MotionEvent.ACTION_DOWN, source.exactCenterX(), source.exactCenterY())
+            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 100L)
+            // Wait for the source to become a gap before sending a large motion.
+            // Otherwise a busy emulator can interpret the move as a swipe.
+            repeat(20) {
+                val root = test.uiAutomation.focusedApplicationRoot()
+                if (find(root, activity.getString(R.string.action_done)) != null &&
+                    find(root, key, header.centerY()) == null) return
+                SystemClock.sleep(50)
+            }
+            error("Key was not picked up: $key")
+        }
+        fun dragTo(action: Int, x: Float, y: Float) {
+            pointer(action, x, y)
+            // A finger held in the edge region keeps the scroll animation active.
+            if (action != MotionEvent.ACTION_MOVE) test.waitForIdleSync()
+            SystemClock.sleep(250)
+        }
+        val slash = cell("/")
+        val dash = cell("-")
+        val bar = cell("|")
+        val rowY = slash.exactCenterY()
+        // Drag right into the gap between _ and |. Neighbors move before the finger lifts.
+        beginDrag("/")
+        dragTo(MotionEvent.ACTION_MOVE, bar.left + density, rowY)
+        capture("insert")
+        check(cell("-").centerX() == slash.centerX() && cell("_").centerX() == dash.centerX())
+        check(cell("|").centerX() == bar.centerX() && orderWrites == 0 && sent.isEmpty())
+        dragTo(MotionEvent.ACTION_UP, bar.left + density, rowY)
+        check(order.value.take(5) == listOf("-", "_", "/", "|", "~") && orderWrites == 1)
+        capture("moved")
+
+        // Drag back from the other side. A canceled preview must restore the original positions.
+        val gapX = cell("-").right - density
+        beginDrag("~")
+        dragTo(MotionEvent.ACTION_MOVE, gapX, rowY)
+        check(cell("_").centerX() > dash.centerX())
+        dragTo(MotionEvent.ACTION_CANCEL, gapX, rowY)
+        check(cell("_").centerX() == dash.centerX() && orderWrites == 1)
+        beginDrag("~")
+        dragTo(MotionEvent.ACTION_MOVE, gapX, rowY)
+        dragTo(MotionEvent.ACTION_UP, gapX, rowY)
+        check(order.value.take(5) == listOf("-", "~", "_", "/", "|") && orderWrites == 2)
+
+        beginDrag("_")
+        dragTo(MotionEvent.ACTION_MOVE, slash.exactCenterX(), rowY)
+        dragTo(MotionEvent.ACTION_UP, slash.exactCenterX(), rowY)
+        check(order.value.take(5) == listOf("_", "-", "~", "/", "|") && orderWrites == 3)
         click(activity.getString(R.string.action_done))
         waitIme(true)
         check(bounds("_").centerX() < bounds("/").centerX() && sent.isEmpty())
         click(keys)
         waitIme(false)
         click(reorder)
+        settle()
+        // Cross several rows without lifting. The empty tail of the last row accepts the key.
+        val beforeScroll = order.value
+        val scrollable = checkNotNull(keyGrid(test.uiAutomation.focusedApplicationRoot()))
+        val viewport = Rect().also(scrollable::getBoundsInScreen)
+        val endX = viewport.right - 12 * density
+        val endY = viewport.bottom - 16 * density
+        beginDrag("_")
+        dragTo(MotionEvent.ACTION_MOVE, endX, endY)
+        cell("^")
+        SystemClock.sleep(220)
+        capture("end")
+        check(orderWrites == 3 && sent.isEmpty())
+        dragTo(MotionEvent.ACTION_UP, endX, endY)
+        check(order.value == beforeScroll.drop(1) + "_" && orderWrites == 4) { "Edge drag missed the final position" }
         click(activity.getString(R.string.terminal_key_reset))
         settle()
         check(order.value == DefaultTerminalKeys && sent.isEmpty())
+        click("/", header.centerY())
+        click("_", header.centerY())
+        settle()
+        check(order.value.take(4) == listOf("-", "_", "/", "|") && sent.isEmpty())
+        click(activity.getString(R.string.terminal_key_reset))
+        settle()
         test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         waitIme(true)
         check(sent.isEmpty())

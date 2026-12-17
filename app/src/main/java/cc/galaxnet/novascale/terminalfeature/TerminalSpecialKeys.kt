@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.galaxnet.novascale.terminalfeature
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -19,14 +21,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
@@ -45,6 +51,11 @@ internal fun terminalKeyDescription(key: String) = when (key) {
     else -> key
 }
 
+private class KeyDrag(val from: Int, val start: Offset) {
+    var pointer by mutableStateOf(start)
+    var gap by mutableIntStateOf(from)
+}
+
 @Composable
 internal fun TerminalSpecialKeys(
     colors: TerminalChromeColors,
@@ -58,9 +69,13 @@ internal fun TerminalSpecialKeys(
 ) {
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Keep a completed move visible while DataStore publishes the new order.
+    var order by remember(editing, keys) { mutableStateOf(keys) }
     var selectedKey by remember(editing, keys) { mutableStateOf<String?>(null) }
-    var dragging by remember(editing, keys) { mutableStateOf<String?>(null) }
-    var pointer by remember { mutableStateOf(Offset.Zero) }
+    var drag by remember(editing, keys, rtl) { mutableStateOf<KeyDrag?>(null) }
+    val preview = drag?.let { order.moveTerminalKey(it.from, it.gap) } ?: order
     val earlier = stringResource(R.string.terminal_key_earlier)
     val later = stringResource(R.string.terminal_key_later)
     val density = LocalDensity.current
@@ -71,21 +86,35 @@ internal fun TerminalSpecialKeys(
 
     fun move(from: Int, to: Int) {
         selectedKey = null
-        val next = keys.moveTerminalKey(from, to)
-        if (next !== keys) latestOrder(next)
+        val next = order.moveTerminalKey(from, to)
+        if (next !== order) {
+            order = next
+            latestOrder(next)
+        }
+    }
+
+    fun finishDrag(drop: Boolean) {
+        val active = drag ?: return
+        drag = null
+        if (drop && grid.keyAt(active.pointer, includeTail = true) != null) {
+            move(active.from, active.gap)
+        } else if (active.gap != active.from) {
+            grid.requestScrollToItem(grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset)
+        }
     }
 
     // Keep the drag on the grid itself so recycling the original cell cannot cancel a long move.
-    LaunchedEffect(dragging) {
-        if (dragging == null) return@LaunchedEffect
+    LaunchedEffect(drag) {
+        val active = drag ?: return@LaunchedEffect
         while (isActive) {
             val height = grid.layoutInfo.viewportSize.height
             val step = when {
-                pointer.y < edge -> -edge / 4
-                pointer.y > height - edge -> edge / 4
+                active.pointer == active.start -> 0f
+                active.pointer.y < edge -> -edge / 4
+                active.pointer.y > height - edge -> edge / 4
                 else -> 0f
             }
-            if (step != 0f) grid.scrollBy(step)
+            if (step != 0f && grid.scrollBy(step) != 0f) grid.updateGap(active, rtl)
             delay(16)
         }
     }
@@ -98,7 +127,9 @@ internal fun TerminalSpecialKeys(
                 lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (editing) {
                 KeyPanelAction(colors, stringResource(R.string.terminal_key_reset)) {
+                    drag = null
                     selectedKey = null
+                    order = DefaultTerminalKeys
                     onKeyOrder(DefaultTerminalKeys)
                     scope.launch { grid.scrollToItem(0) }
                 }
@@ -109,78 +140,109 @@ internal fun TerminalSpecialKeys(
         }
 
         Box(Modifier.weight(1f)) {
-            val target = if (dragging == null) null else grid.keyAt(pointer)
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minWidth),
                 state = grid,
+                // After pickup, vertical motion belongs to the drag. Only the
+                // edge scroll above should move the viewport until release.
+                userScrollEnabled = drag == null,
                 contentPadding = PaddingValues(bottom = 6.dp),
-                modifier = Modifier.fillMaxSize().pointerInput(editing, keys) {
+                modifier = Modifier.fillMaxSize().pointerInput(editing, keys, rtl) {
                     if (!editing) return@pointerInput
                     detectDragGesturesAfterLongPress(
                         onDragStart = { point ->
+                            val item = grid.keyAt(point) ?: return@detectDragGesturesAfterLongPress
                             selectedKey = null
-                            pointer = point
-                            dragging = grid.keyAt(point)?.let(keys::getOrNull)
+                            drag = KeyDrag(item.index, point)
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         },
-                        onDrag = { change, _ -> pointer = change.position },
-                        onDragCancel = { dragging = null },
-                        onDragEnd = {
-                            val from = keys.indexOf(dragging)
-                            grid.keyAt(pointer)?.let { move(from, it) }
-                            dragging = null
+                        onDrag = { change, _ ->
+                            drag?.let {
+                                it.pointer = change.position
+                                grid.updateGap(it, rtl)
+                            }
                         },
+                        onDragCancel = { finishDrag(drop = false) },
+                        onDragEnd = { finishDrag(drop = true) },
                     )
                 },
             ) {
-                itemsIndexed(keys, key = { _, key -> key }) { index, key ->
-                    val selected = key == selectedKey || key == dragging
+                itemsIndexed(preview, key = { _, key -> key }) { index, key ->
+                    if (index == drag?.gap) {
+                        Surface(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(2.dp),
+                            shape = MaterialTheme.shapes.small,
+                            color = colors.accent.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, colors.accent),
+                        ) {}
+                        return@itemsIndexed
+                    }
+                    val selected = key == selectedKey
                     val description = terminalKeyDescription(key)
-                    val actions = if (!editing) emptyList() else buildList {
+                    val actions = if (!editing || drag != null) emptyList() else buildList {
                         if (index > 0) add(CustomAccessibilityAction(earlier) { move(index, index - 1); true })
                         if (index < keys.lastIndex) add(CustomAccessibilityAction(later) { move(index, index + 1); true })
                     }
                     Box(
-                        Modifier.heightIn(min = 48.dp)
+                        Modifier.animateItem(fadeInSpec = null, placementSpec = tween(140), fadeOutSpec = null)
+                            .heightIn(min = 48.dp)
                             .semantics {
                                 contentDescription = description
                                 this.selected = selected
                                 customActions = actions
                             }
-                            .clickable(role = Role.Button) {
+                            .clickable(enabled = drag == null, role = Role.Button) {
                                 when {
                                     !editing -> onKey(key)
                                     selectedKey == null -> selectedKey = key
-                                    else -> move(keys.indexOf(selectedKey), index)
+                                    else -> move(order.indexOf(selectedKey), index)
                                 }
                             }.padding(2.dp),
                     ) {
-                        KeyFace(colors, key, selected, index == target, Modifier.fillMaxWidth())
+                        KeyFace(colors, key, selected, Modifier.fillMaxWidth())
                     }
                 }
             }
-            dragging?.let { key ->
-                KeyFace(colors, key, true, false, Modifier.offset {
-                    pointer.round() - IntOffset(minWidth.roundToPx() / 2, 64.dp.roundToPx())
+            drag?.let { active ->
+                KeyFace(colors, order[active.from], true, Modifier.offset {
+                    val point = active.pointer.round()
+                    val width = grid.layoutInfo.viewportSize.width
+                    val keyWidth = minWidth.roundToPx()
+                    val x = (if (rtl) width - point.x else point.x) - keyWidth / 2
+                    IntOffset(x.coerceIn(0, (width - keyWidth).coerceAtLeast(0)), point.y - 64.dp.roundToPx())
                 }.width(minWidth).clearAndSetSemantics {})
             }
         }
     }
 }
 
-private fun LazyGridState.keyAt(point: Offset): Int? = layoutInfo.visibleItemsInfo.firstOrNull {
-    point.x >= it.offset.x && point.x < it.offset.x + it.size.width &&
-        point.y >= it.offset.y && point.y < it.offset.y + it.size.height
-}?.index
+private fun LazyGridState.keyAt(point: Offset, includeTail: Boolean = false): LazyGridItemInfo? {
+    val layout = layoutInfo
+    if (point.x < 0 || point.x >= layout.viewportSize.width || point.y < 0 || point.y >= layout.viewportSize.height) return null
+    // The unused space on the last row accepts a drop at the end of the list.
+    return layout.visibleItemsInfo.firstOrNull {
+        point.y >= it.offset.y && point.y < it.offset.y + it.size.height &&
+            ((point.x >= it.offset.x && point.x < it.offset.x + it.size.width) ||
+                (includeTail && it.index == layout.totalItemsCount - 1))
+    }
+}
+
+private fun LazyGridState.updateGap(drag: KeyDrag, rtl: Boolean) {
+    val item = keyAt(drag.pointer, includeTail = true) ?: return
+    val fraction = (drag.pointer.x - item.offset.x) / item.size.width
+    val next = terminalKeyDropIndex(drag.gap, item.index, if (rtl) 1f - fraction else fraction)
+    if (next == drag.gap) return
+    // Otherwise the grid follows the first visible key when it moves to another row.
+    if (firstVisibleItemIndex in minOf(drag.gap, next)..maxOf(drag.gap, next)) {
+        requestScrollToItem(firstVisibleItemIndex, firstVisibleItemScrollOffset)
+    }
+    drag.gap = next
+}
 
 @Composable
-private fun KeyFace(colors: TerminalChromeColors, key: String, selected: Boolean, target: Boolean, modifier: Modifier) {
+private fun KeyFace(colors: TerminalChromeColors, key: String, selected: Boolean, modifier: Modifier) {
     Surface(modifier.heightIn(min = 44.dp), shape = MaterialTheme.shapes.small,
-        color = when {
-            selected -> colors.foreground
-            target -> colors.foreground.copy(alpha = 0.22f)
-            else -> colors.terminalBackground
-        },
-        border = BorderStroke(1.dp, if (target) colors.foreground else colors.border),
+        color = if (selected) colors.foreground else colors.terminalBackground,
+        border = BorderStroke(1.dp, colors.border),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(key, color = if (selected) colors.terminalBackground else colors.foreground,

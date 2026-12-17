@@ -9,6 +9,24 @@ import androidx.compose.ui.geometry.Offset
 import org.junit.Test
 
 class TerminalAccessorySequenceTest {
+    @Test fun draggingToEitherSideOfAGapKeepsTheOtherKeysInOrder() {
+        val keys = listOf("/", "-", "_", "|", "~")
+        for (from in keys.indices) {
+            for (right in 1..keys.lastIndex) {
+                val leftEdge = terminalKeyDropIndex(from, right, 0.02f)
+                val rightEdge = terminalKeyDropIndex(from, right - 1, 0.98f)
+                assertEquals(leftEdge, rightEdge)
+                val moved = keys.moveTerminalKey(from, leftEdge)
+                assertEquals(keys.filterIndexed { i, _ -> i != from }, moved.filter { it != keys[from] })
+                assertEquals(if (from < right) right - 1 else right, moved.indexOf(keys[from]))
+                // Holding still after the keys shift must not move the gap again.
+                assertEquals(leftEdge, terminalKeyDropIndex(leftEdge, right, 0.02f))
+                assertEquals(rightEdge, terminalKeyDropIndex(rightEdge, right - 1, 0.98f))
+            }
+            for (target in keys.indices) assertEquals(target, terminalKeyDropIndex(from, target, 0.5f))
+        }
+    }
+
     @Test fun keyOrderIsCompleteAndOnlyAllowsKnownKeys() {
         assertEquals(46, DefaultTerminalKeys.distinct().size)
         assertEquals(DefaultTerminalKeys, terminalKeyOrder(null))

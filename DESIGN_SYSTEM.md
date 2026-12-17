@@ -226,9 +226,12 @@ complete row usable in landscape with enlarged text.
 - Special Keys temporarily uses the software keyboard’s space. Keep the editor
   focused and the two rows available. One selection returns to typing. Back
   or another tap on Special Keys cancels. Reorder supports holding and dragging,
-  tapping a source then destination, and TalkBack move actions. Changes and
-  Reset update one device-local order shared by the grid and strip. Use at
-  least 48 dp grid targets and enlarge them for scaled text.
+  tapping a source then destination, and TalkBack move actions. On pickup,
+  give haptic feedback and open a visible gap. Slide neighbors aside as the
+  gap moves, including during edge scrolling. Drop to save the new position.
+  Cancellation restores the previous order. The grid and strip share one
+  device-local order. Use at least 48 dp grid targets and enlarge them for
+  scaled text.
 - Hold Hide keyboard to switch to Quick Keys. Keep 1, 2, 3, up, down, Enter
   and the keyboard button on one row. Enter sends Return. Tapping the keyboard
   button restores typing. Holding it or pressing Back dismisses Quick Keys.
