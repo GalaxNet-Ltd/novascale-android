@@ -1,0 +1,13 @@
+<resources>
+    <string name="terminal_link_title">終端連結</string>
+    <string name="terminal_link_external">在外部瀏覽器中打開</string>
+    <string name="terminal_link_browser">在 NovaScale 瀏覽器中打開</string>
+    <string name="terminal_link_browser_local">NovaScale 不允許存取裝置本機位址。若要存取遠端服務，請使用其 Tailnet 主機名稱或 IP 位址。</string>
+    <string name="terminal_link_confirm_host">連結中的主機名稱不同。將在目前的 SSH 主機 %1$s 上打開此路徑。</string>
+    <string name="terminal_link_mail">在郵件 App 中打開</string>
+    <string name="terminal_link_sftp">在 SFTP 中打開</string>
+    <string name="terminal_link_click">傳送點按至終端</string>
+    <string name="terminal_link_unavailable">無法打開此連結。</string>
+    <string name="terminal_link_wrong_host">無法確認此路徑屬於目前的 SSH 主機。</string>
+    <string name="terminal_link_guide">點按加上下劃線的 OSC 8 連結，查看目的地和操作。在滑鼠模式下，選擇「傳送點按至終端」可將點按傳給遠端應用程式。使用滑鼠時，移至連結上方可反白，按右鍵查看操作，按住 Ctrl 點按可直接打開。</string>
+</resources>

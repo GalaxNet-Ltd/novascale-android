@@ -113,7 +113,7 @@ internal fun SftpScreen(
     previewSettings: FilePreviewSettings,
     onSessionCloser: ((() -> Unit) -> Unit),
     onContentFullScreen: (Boolean) -> Unit,
-    onEditSshSettings: () -> Unit,
+    onEditSshSettings: (() -> Unit)?,
 ) {
     val context = LocalContext.current
     val model = viewModel<SftpViewModel>(
@@ -121,7 +121,6 @@ internal fun SftpScreen(
         factory = SftpViewModel.factory(context, tailnet),
     )
     val state by model.state.collectAsStateWithLifecycle()
-    var autoConnectStarted by remember(initialConfig.host) { mutableStateOf(false) }
 
     DisposableEffect(model) {
         onSessionCloser(model::leaveScreen)
@@ -130,7 +129,21 @@ internal fun SftpScreen(
     LaunchedEffect(state.preview != null, state.editingPath != null) {
         onContentFullScreen(state.preview != null || state.editingPath != null)
     }
-    LaunchedEffect(tailnetState, initialConfig.host, state.connected, state.busy) {
+    SftpContent(model, state, tailnetState, initialConfig, previewSettings, onEditSshSettings)
+}
+
+@Composable
+internal fun SftpContent(
+    model: SftpViewModel,
+    state: SftpConnectionState,
+    tailnetState: TailnetState,
+    initialConfig: RemoteConnectionConfig,
+    previewSettings: FilePreviewSettings,
+    onEditSshSettings: (() -> Unit)?,
+    initialLink: SftpLink? = null,
+) {
+    var autoConnectStarted by remember(model, initialConfig.host) { mutableStateOf(false) }
+    LaunchedEffect(model, tailnetState, initialConfig.host, state.connected, state.busy) {
         if (
             !autoConnectStarted &&
             (initialConfig.transport == SshTransport.DIRECT || tailnetState is TailnetState.Running) &&
@@ -139,7 +152,7 @@ internal fun SftpScreen(
             initialConfig.validate() == null
         ) {
             autoConnectStarted = true
-            model.connect(initialConfig)
+            model.connect(initialConfig, initialLink)
         }
     }
     state.hostKeyPrompt?.let { prompt ->
@@ -150,7 +163,8 @@ internal fun SftpScreen(
             onReject = model::rejectHostKey,
         )
     }
-    BackHandler(enabled = state.preview != null) {
+    // In a terminal sheet system Back dismisses the sheet. The toolbar arrow still opens Files.
+    BackHandler(enabled = initialLink == null && state.preview != null) {
         model.closePreview()
     }
 
@@ -159,7 +173,7 @@ internal fun SftpScreen(
             state = state,
             config = initialConfig,
             tailnetRunning = (initialConfig.transport == SshTransport.DIRECT || tailnetState is TailnetState.Running),
-            onConnect = { model.connect(initialConfig) },
+            onConnect = { model.connect(initialConfig, initialLink) },
             onEditSshSettings = onEditSshSettings,
         )
         state.preview != null -> {
@@ -177,7 +191,7 @@ internal fun SftpScreen(
                 },
             )
         }
-        state.editingPath != null -> SftpEditor(state, model)
+        state.editingPath != null -> SftpEditor(state, model, handleBack = initialLink == null)
         else -> SftpBrowser(state, model, previewSettings)
     }
 }
@@ -188,7 +202,7 @@ private fun SftpConnect(
     config: RemoteConnectionConfig,
     tailnetRunning: Boolean,
     onConnect: () -> Unit,
-    onEditSshSettings: () -> Unit,
+    onEditSshSettings: (() -> Unit)?,
 ) {
     Column(
         modifier = Modifier
@@ -233,7 +247,7 @@ private fun SftpConnect(
                 if (tailnetRunning && config.validate() == null) {
                     NovaPrimaryButton(onClick = onConnect) { Text(stringResource(R.string.action_retry)) }
                 }
-                TextButton(onClick = onEditSshSettings) {
+                if (onEditSshSettings != null) TextButton(onClick = onEditSshSettings) {
                     Text(stringResource(R.string.feature_ssh_settings))
                 }
             }
@@ -900,7 +914,27 @@ private fun SftpNameDialog(
 }
 
 @Composable
-private fun SftpEditor(state: SftpConnectionState, model: SftpViewModel) {
+internal fun SftpSaveChangesDialog(path: String, onCancel: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.save_changes_title)) },
+        text = { Text(stringResource(R.string.save_changes_description, path.substringAfterLast('/'))) },
+        confirmButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDiscard) {
+                    Text(stringResource(R.string.discard), color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(onClick = onSave) { Text(stringResource(R.string.action_save)) }
+            }
+        },
+        dismissButton = {
+            NovaSecondaryButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
+
+@Composable
+private fun SftpEditor(state: SftpConnectionState, model: SftpViewModel, handleBack: Boolean) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var editor by remember(state.editingPath) { mutableStateOf<SftpCodeEditor?>(null) }
@@ -920,48 +954,25 @@ private fun SftpEditor(state: SftpConnectionState, model: SftpViewModel) {
         if (state.editorDirty) closeDialogVisible = true else model.closeEditor()
     }
 
-    BackHandler {
+    BackHandler(enabled = handleBack) {
         if (!state.busy) requestClose()
     }
     DisposableEffect(editingPath) {
         onDispose(resignEditorInput)
     }
     if (closeDialogVisible) {
-        AlertDialog(
-            onDismissRequest = { closeDialogVisible = false },
-            title = { Text(stringResource(R.string.save_changes_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.save_changes_description,
-                        editingPath.substringAfterLast('/'),
-                    ),
-                )
+        SftpSaveChangesDialog(
+            path = editingPath,
+            onCancel = { closeDialogVisible = false },
+            onDiscard = {
+                closeDialogVisible = false
+                resignEditorInput()
+                model.closeEditor()
             },
-            confirmButton = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        onClick = {
-                            closeDialogVisible = false
-                            resignEditorInput()
-                            model.closeEditor()
-                        },
-                    ) {
-                        Text(stringResource(R.string.discard), color = MaterialTheme.colorScheme.error)
-                    }
-                    TextButton(
-                        onClick = {
-                            closeDialogVisible = false
-                            resignEditorInput()
-                            model.saveEditor(closeAfterSave = true)
-                        },
-                    ) { Text(stringResource(R.string.action_save)) }
-                }
-            },
-            dismissButton = {
-                NovaSecondaryButton(onClick = { closeDialogVisible = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+            onSave = {
+                closeDialogVisible = false
+                resignEditorInput()
+                model.saveEditor(closeAfterSave = true)
             },
         )
     }
@@ -1108,6 +1119,7 @@ private fun SftpEditor(state: SftpConnectionState, model: SftpViewModel) {
             },
             update = { view ->
                 editor = view
+                view.isEditable = !state.busy
                 view.onTextChanged = model::updateEditor
                 view.bindDocument(editingPath, state.editingText)
                 if (searchVisible && searchText.isNotBlank()) view.searchFor(searchText)

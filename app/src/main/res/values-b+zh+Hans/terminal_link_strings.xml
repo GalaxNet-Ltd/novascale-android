@@ -1,0 +1,13 @@
+<resources>
+    <string name="terminal_link_title">终端链接</string>
+    <string name="terminal_link_external">在外部浏览器中打开</string>
+    <string name="terminal_link_browser">在 NovaScale 浏览器中打开</string>
+    <string name="terminal_link_browser_local">NovaScale 不允许访问设备本地地址。要访问远程服务，请使用其 Tailnet 主机名或 IP 地址。</string>
+    <string name="terminal_link_confirm_host">链接中的主机名不同。将在当前 SSH 主机 %1$s 上打开此路径。</string>
+    <string name="terminal_link_mail">在邮件应用中打开</string>
+    <string name="terminal_link_sftp">在 SFTP 中打开</string>
+    <string name="terminal_link_click">向终端发送点击</string>
+    <string name="terminal_link_unavailable">无法打开此链接。</string>
+    <string name="terminal_link_wrong_host">无法确认此路径属于当前 SSH 主机。</string>
+    <string name="terminal_link_guide">轻点带下划线的 OSC 8 链接，查看目标和操作。在鼠标模式下，选择“向终端发送点击”可将点击传给远程应用。使用鼠标时，悬停可高亮链接，右键查看操作，按住 Ctrl 点击可直接打开。</string>
+</resources>

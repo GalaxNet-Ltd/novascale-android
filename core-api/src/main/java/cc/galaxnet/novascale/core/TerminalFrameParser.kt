@@ -32,7 +32,8 @@ internal object TerminalFrameParser {
         val modes = input.int
         val changedRows = input.int
         val imageOffset = input.int
-        require(input.int == 0) { "Unsupported terminal frame flags" }
+        val frameFlags = input.int
+        require(frameFlags in 0..1) { "Unsupported terminal frame flags" }
         val cellWidth = input.int
         val cellHeight = input.int
         require(cellWidth > 0 && cellHeight > 0 && changedRows in 0..rows)
@@ -111,9 +112,30 @@ internal object TerminalFrameParser {
                 offsets[column] = text.length
             }
             finish(columns)
-            require(input.position() == end) { "Unexpected terminal row data" }
+            var wraps = false
+            val links = if (input.position() == end) emptyList() else {
+                require(frameFlags == 1 && end - input.position() in 17..(4 + 16 * 1024))
+                wraps = when (input.int) {
+                    0 -> false
+                    1 -> true
+                    else -> throw IllegalArgumentException("Invalid terminal wrap flag")
+                }
+                val spans = ArrayList<TerminalLinkSpan>()
+                var previousEnd = 0
+                while (input.position() < end) {
+                    require(end - input.position() >= 12)
+                    val start = input.int
+                    val limit = input.int
+                    val size = input.int
+                    require(start in previousEnd until columns && limit in (start + 1)..columns)
+                    require(size in 1..4096 && size <= end - input.position())
+                    spans += TerminalLinkSpan(start, limit, ByteArray(size).also { input.get(it) })
+                    previousEnd = limit
+                }
+                spans
+            }
             result[rowIndex] = TerminalRowSnapshot(rowIndex, runs,
-                TerminalCellTextLayout.fromRow(text.toString(), offsets), identities[rowIndex], generations[rowIndex])
+                TerminalCellTextLayout.fromRow(text.toString(), offsets), identities[rowIndex], generations[rowIndex], links, wraps)
         }
         require(input.position() == imageOffset) { "Unexpected terminal frame data" }
         repeat(rows) { row ->

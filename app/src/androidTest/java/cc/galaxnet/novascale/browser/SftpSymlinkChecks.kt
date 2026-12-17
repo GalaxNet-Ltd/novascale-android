@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -52,6 +53,7 @@ internal object SftpSymlinkChecks {
         val known = KnownHostStore(test.targetContext)
         val previous = known.fingerprint(config)
         val dark = mutableStateOf(false)
+        val linkedFile = mutableStateOf<SftpLink?>(null)
         lateinit var model: SftpViewModel
         var modelCreated = false
         var stage = "connecting"
@@ -120,6 +122,9 @@ internal object SftpSymlinkChecks {
                 activity.setContent { NovaScaleTheme(darkTheme = dark.value) {
                     Surface(Modifier.safeDrawingPadding()) {
                         SftpScreen(backend, backend.currentState, config, FilePreviewSettings(tapToPreview = false), {}, {}, {})
+                    }
+                    linkedFile.value?.let { link ->
+                        LinkedSftp(link, FilePreviewSettings()) { linkedFile.value = null }
                     }
                 } }
             }
@@ -214,6 +219,53 @@ internal object SftpSymlinkChecks {
             step("editor bound")
             test.runOnMainSync { model.open(entry("large.bin")) }
             check(await { !it.busy }.editingPath == null) { "Quick editor accepted an oversized file" }
+
+            step("terminal file sheet")
+            val host = LinkedSftpHost(config, backend, fingerprint)
+            fun waitForSheet(predicate: () -> Boolean) = runBlocking {
+                withTimeout(10_000) { while (!predicate()) delay(100) }
+            }
+            fun openSheet() {
+                test.runOnMainSync { linkedFile.value = SftpLink(host, "/real-dir/child.txt", null) }
+                waitForSheet { node(activity.getString(R.string.cd_back_to_files)) != null }
+            }
+            fun checkDismissed() {
+                waitForSheet { linkedFile.value == null && node(activity.getString(R.string.cd_file_actions)) != null }
+                check(model.state.value.connected && model.state.value.currentPath == "/") {
+                    "Closing a terminal link replaced the original Files session"
+                }
+            }
+            openSheet()
+            click(activity.getString(R.string.action_close))
+            checkDismissed()
+            openSheet()
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            checkDismissed()
+
+            step("unsaved terminal sheet edits")
+            fun editSheet() {
+                openSheet()
+                waitForSheet { node("nested target\n") != null }
+                val editor = requireNotNull(node("nested target\n"))
+                if (!editor.isFocused) check(editor.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+                test.sendStringSync("x")
+                waitForSheet { node("child.txt •") != null }
+            }
+            editSheet()
+            click(activity.getString(R.string.action_close))
+            click(activity.getString(R.string.action_cancel))
+            waitForSheet { node("child.txt •") != null }
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            click(activity.getString(R.string.discard))
+            checkDismissed()
+            editSheet()
+            click(activity.getString(R.string.action_close))
+            waitForSheet { node(activity.getString(R.string.save_changes_title)) != null }
+            click(activity.getString(R.string.action_save))
+            checkDismissed()
+            list("/real-dir")
+            val saved = read("child.txt")
+            check(saved.count { it == 'x' } == 1 && saved.replace("x", "") == "nested target\n")
         } finally {
             test.runOnMainSync { activity.setContent {}; if (modelCreated) model.leaveScreen() }
             download.delete()

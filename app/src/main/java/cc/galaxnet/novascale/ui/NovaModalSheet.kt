@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -19,14 +20,15 @@ internal fun NovaModalSheet(
     onDismiss: () -> Unit,
     gesturesEnabled: Boolean = true,
     dismissEnabled: Boolean = true,
+    confirmDismiss: () -> Boolean = { true },
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val canDismiss = rememberUpdatedState(dismissEnabled)
+    val canDismiss by rememberUpdatedState { dismissEnabled && confirmDismiss() }
     val sheetHeight = LocalConfiguration.current.screenHeightDp.dp * .9f
-    ModalBottomSheet(onDismissRequest = { if (canDismiss.value) onDismiss() },
+    ModalBottomSheet(onDismissRequest = { if (canDismiss()) onDismiss() },
         sheetGesturesEnabled = gesturesEnabled,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
-            confirmValueChange = { it != SheetValue.Hidden || canDismiss.value }),
+            confirmValueChange = { it != SheetValue.Hidden || canDismiss() }),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = null) {
         Column(Modifier.height(sheetHeight)) {

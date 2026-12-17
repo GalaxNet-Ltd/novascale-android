@@ -108,10 +108,13 @@ internal object HerdrCoreChecks {
             val ready = checkNotNull(session.await("ready").payload)
             check(ready.getString("coreId") == coreId && ready.getString("terminalId") == terminalId)
             // The value exists only in the original shell, and the echoed command lacks the marker.
-            val input = "printf 'NOVA_CORE_RETAINED_%s\\n' \$v\r"
+            val input = "printf '\\033]8;;https://fixture.invalid/core\\007NOVA_CORE_RETAINED_%s\\033]8;;\\007\\n' \$v\r"
             val epoch = checkNotNull(session.herdrTerminalSnapshot().second)
             check(session.sendHerdrInput(input.toByteArray(), epoch))
             session.awaitOutput("NOVA_CORE_RETAINED_713")
+            check(session.herdrTerminalSnapshot().first.rows.any { row ->
+                row.links.any { it.destination() == "https://fixture.invalid/core" }
+            })
         }
         return terminalId
     }

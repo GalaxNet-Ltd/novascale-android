@@ -145,6 +145,7 @@ internal fun TerminalScreen(
     onOpenNewWindow: () -> Unit,
     onEditSshSettings: () -> Unit,
     onKeyOrder: (List<String>) -> Unit = {},
+    linkOptions: TerminalLinkOptions = TerminalLinkOptions(),
 ) {
     val chrome = remember(terminalTheme) { terminalTheme.chromeColors() }
     val group = remember(terminalSessions, sessionKey, initialConfig) {
@@ -187,6 +188,11 @@ internal fun TerminalScreen(
     fun stillSelected() = (uploads == null || displayed != null) && group.selectedTabId.value == tab.id &&
         group.tabs.value.any { it.id == tab.id && it.runtime === controller } &&
         controller.state.value.inputTarget == displayed?.input
+    val linkHandler = key(controller, displayed?.input) {
+        terminalLinks(terminalView, linkOptions) {
+            displayed?.input?.takeIf { stillSelected() }?.let(controller::linkHost)
+        }
+    }
     LaunchedEffect(controller) {
         controller.clipboardWrites.collect { text ->
             // Hidden/background sessions must not overwrite the device clipboard.
@@ -548,6 +554,7 @@ internal fun TerminalScreen(
                             onResize = null,
                             resizeToken = tab.id,
                             inputToken = displayed?.input ?: tab.id,
+                            onLink = linkHandler.takeIf { displayed != null && routeReady },
                             onResizePixels = { columns, rows, cellWidth, cellHeight ->
                                 group.resizeFromView(tab.id, viewAttachmentId, columns, rows, cellWidth, cellHeight)
                             },

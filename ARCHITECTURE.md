@@ -28,6 +28,27 @@ retain owned rows and image pixels, with a one-second native deadline that
 releases forgotten holds even if the SSH stream is idle. See the
 [adapter contract](native/nova-ghostty-zig/README.md) for wire format and limits.
 
+The public Ghostty cell and grid APIs supply OSC 8 spans for changed rows.
+Their bounded URI bytes participate in row comparison and synchronized output.
+This prevents a changed destination behind identical text from reusing the old
+target. Kotlin decodes a destination on interaction. Android validates the URI
+and displays the destination before a normal tap can trigger any external action.
+Selection and accessibility text contain only the label. Input bindings and row
+identity guard delayed taps and mouse passthrough.
+
+A file link can only use the originating connection's SSH configuration, route
+and verified host key. A dedicated SFTP session lists the target's parent,
+resolves the exact entry once, then uses normal directory or preview handling.
+The terminal sheet owns that session. Dismissing it from any depth checks
+for unsaved edits, closes its session and restores terminal focus.
+The shell's hostname can differ from its SSH address. An unrecognized file
+authority requires an explicit choice of the connected host even on Ctrl+click.
+It never selects a network destination. Without a verified endpoint, including
+on a registered machine behind Herdr Core, only copying is available for files.
+NovaScale Browser shares the existing authenticated proxy, profile checks,
+destination restrictions and TLS policy. The menu explains why the in-app
+action is disabled for device-local addresses.
+
 Local Find uses Ghostty's public search API. A worker acquires the same
 terminal mutex for each search pass and yields between batches. The adapter
 returns cell ranges for the matching frame revision. A jump that scrolls the

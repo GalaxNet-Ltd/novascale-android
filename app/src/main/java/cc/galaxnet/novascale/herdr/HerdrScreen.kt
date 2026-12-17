@@ -49,6 +49,8 @@ import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.remote.HostKeyConfirmationDialog
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.terminal.NovaTerminalView
+import cc.galaxnet.novascale.terminalfeature.TerminalLinkOptions
+import cc.galaxnet.novascale.terminalfeature.terminalLinks
 import cc.galaxnet.novascale.terminalfeature.TerminalAccessoryKeyboard
 import cc.galaxnet.novascale.terminalfeature.TerminalPanelState
 import cc.galaxnet.novascale.terminalfeature.TerminalFind
@@ -74,6 +76,7 @@ internal fun HerdrScreen(
     onClose: () -> Unit,
     hostName: String = config.host,
     onKeyOrder: (List<String>) -> Unit = {},
+    linkOptions: TerminalLinkOptions = TerminalLinkOptions(),
 ) {
     val state by androidx.compose.runtime.key(controller) { controller.state.collectAsStateWithLifecycle() }
     if (state.stoppedByService) {
@@ -113,6 +116,10 @@ internal fun HerdrScreen(
     var coreSection by remember(controller, state.coreTarget) { mutableStateOf<CoreSection?>(null) }
     val upload by androidx.compose.runtime.key(controller) { controller.uploads.state.collectAsStateWithLifecycle() }
     val find = remember(controller, state.coreTarget, state.sessionName, state.connected, state.recovering) { TerminalFind() }
+    val linkHandler = androidx.compose.runtime.key(controller, state.coreTarget, state.sessionName,
+        state.navigation.bootId, state.navigation.focusedPaneId, state.connected, state.recovering) {
+        terminalLinks(terminal, linkOptions) { state.snapshotTarget?.let(controller::linkHost) }
+    }
     val openFind: (() -> Unit)? = if (state.connected && !state.recovering && state.snapshotTarget != null && !upload.busy) {
         {
             control = false
@@ -348,6 +355,7 @@ internal fun HerdrScreen(
                                 onRemoteScroll = if (controller.core) null else { bytes -> controller.send(bytes, target) },
                                 onResize = null, onResizePixels = controller::resize, resizeToken = controller,
                                 inputToken = target,
+                                onLink = linkHandler.takeIf { target != null && state.actionPending == null },
                                 onModifiersConsumed = { control = false; alt = false; shift = false })
                         },
                         onRelease = { view ->

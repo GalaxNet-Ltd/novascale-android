@@ -58,7 +58,7 @@ words and must never be interpreted as pointers or viewport positions.
 | 56 | u32 | Input mode flags |
 | 60 | u32 | Number of included row records |
 | 64 | u32 | Byte offset of NGFX image trailer |
-| 68 | u32 | Reserved, must be zero |
+| 68 | u32 | Bit 0 allows OSC 8 trailers in included rows. All other bits are reserved. |
 | 72, 76 | u32, u32 | Native cell width/height in pixels |
 
 The 80-byte header is followed by `rows` directory entries. Each entry is
@@ -72,6 +72,19 @@ u32 attributes, u32 underline_argb, u32 utf8_length`, then its UTF-8 bytes.
 Attributes use the public Ghostty style flags (bits 0–10); bit 31 marks a wide
 character spacer with no text. Normal cells have at least one byte; blank cells
 contain a space. There are no pointers or separate grapheme tables.
+
+When header bit 0 at offset 68 is set, a row with additional payload after
+the last cell has a link trailer. A u32 soft-wrap flag (0 or 1) precedes ordered,
+non-overlapping spans. Each span has u32 start column, exclusive end column and
+URI byte count followed by that many bytes. Read to the row boundary. Unlinked
+rows have no trailer. A changed URI changes the generation even if the glyphs
+are identical. The owned row freezes destinations through a render hold.
+
+The adapter skips invisible cells, caps each URI at 4,096 bytes, and caps span
+records at 16 KiB per row. Excess labels remain ordinary text. Ghostty 1.1.0
+uses a fixed 2,048-byte parser buffer for OSC 8, leaving at most 2,046 bytes
+for a URI with empty parameters. The Android limits also cover future upstream
+changes. Kotlin decodes strict UTF-8 only on activation.
 
 Full frames include every row. In a delta, omitted rows must already exist in
 the decoder with the stated identity, generation and column count. Skipped,

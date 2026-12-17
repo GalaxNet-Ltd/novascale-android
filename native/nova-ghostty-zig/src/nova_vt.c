@@ -25,6 +25,7 @@ typedef struct {
     GhosttyRenderStateRowId id;
     uint64_t changed;
     Buffer cells;
+    bool has_links;
 } Row;
 typedef struct { uint32_t id; uint64_t generation; } AssetKey;
 typedef struct {
@@ -444,7 +445,42 @@ uint64_t nova_ghostty_tick(uintptr_t handle) {
     end_hold(t); return ++t->event_revision;
 }
 
-static bool encode_row(Terminal *t, Buffer *out, GhosttyRenderStateColors *colors) {
+// Keep the target with the owned row. A later grid lookup could see uncommitted
+// synchronized output, or a different target behind an identical label.
+#define LINK_BYTES 4096u
+#define ROW_LINK_BYTES 16384u
+static bool collect_link(Terminal *t, Buffer *links, size_t *last, uint32_t x, uint32_t y, uint32_t width) {
+    GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_VIEWPORT, .value = {.coordinate = {.x = (uint16_t)x, .y = y}}};
+    GhosttyGridRef ref = {0};
+    uint8_t uri[LINK_BYTES];
+    size_t length = 0;
+    if (ghostty_terminal_grid_ref(t->terminal, point, &ref) != GHOSTTY_SUCCESS ||
+        ghostty_grid_ref_hyperlink_uri(&ref, uri, sizeof(uri), &length) != GHOSTTY_SUCCESS ||
+        !length || length > LINK_BYTES) return true;
+    // Layout: start, exclusive end, byte count, target. Merge adjacent cells only.
+    if (links->len) {
+        uint8_t *prev = links->data + *last;
+        uint8_t end[4]; put32(end, x);
+        if (links->len - *last == 12 + length && !memcmp(prev + 4, end, 4) &&
+            !memcmp(prev + 12, uri, length)) {
+            put32(prev + 4, x + width);
+            return true;
+        }
+    }
+    if (links->len + 12 + length > ROW_LINK_BYTES) return true;
+    *last = links->len;
+    return word(t, links, x) && word(t, links, x + width) && word(t, links, (uint32_t)length) &&
+        append(t, links, uri, length);
+}
+
+static bool encode_row(Terminal *t, Row *row, uint32_t y, GhosttyRenderStateColors *colors) {
+    Buffer *out = &row->cells;
+    GhosttyRow raw_row;
+    bool has_links = false, wraps = false;
+    if (ghostty_render_state_row_get(t->row_iterator, GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &raw_row) != GHOSTTY_SUCCESS ||
+        ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_HYPERLINK, &has_links) != GHOSTTY_SUCCESS) return false;
+    Buffer links = {0};
+    size_t last = 0;
     if (ghostty_render_state_row_get(t->row_iterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &t->cells) != GHOSTTY_SUCCESS) return false;
     Buffer text = {0};
     size_t count = 0;
@@ -461,6 +497,12 @@ static bool encode_row(Terminal *t, Buffer *out, GhosttyRenderStateColors *color
         if (ghostty_render_state_row_cells_get(t->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &fg) != GHOSTTY_SUCCESS) fg = colors->foreground;
         if (ghostty_render_state_row_cells_get(t->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &bg) != GHOSTTY_SUCCESS) bg = colors->background;
         bool spacer = wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD;
+        if (has_links && !spacer && !(style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE)) {
+            bool linked = false;
+            if (ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &linked) != GHOSTTY_SUCCESS) goto done;
+            uint32_t width = wide == GHOSTTY_CELL_WIDE_WIDE && count + 1 < t->columns ? 2 : 1;
+            if (linked && !collect_link(t, &links, &last, (uint32_t)count, y, width)) goto done;
+        }
         text.len = 0;
         if (!spacer && codepoint != 0 && codepoint != 0x10eeee) {
             GhosttyBuffer bytes = {.ptr = text.data, .cap = text.cap};
@@ -481,9 +523,14 @@ static bool encode_row(Terminal *t, Buffer *out, GhosttyRenderStateColors *color
             !word(t, out, argb(underline)) || !word(t, out, (uint32_t)text.len) || !append(t, out, text.data, text.len)) goto done;
         count++;
     }
+    if (links.len) {
+        if (ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_WRAP, &wraps) != GHOSTTY_SUCCESS ||
+            !word(t, out, wraps ? 1 : 0) || !append(t, out, links.data, links.len)) goto done;
+        row->has_links = true;
+    }
     ok = count == t->columns;
 done:
-    discard(t, &text); return ok;
+    discard(t, &links); discard(t, &text); return ok;
 }
 
 // Image collection uses the public render iterator; the owned pixel copy is
@@ -514,7 +561,7 @@ static bool capture(Terminal *t) {
         }
         if (previous && !changed && dirty != GHOSTTY_RENDER_STATE_DIRTY_FULL) next[y] = *previous;
         else {
-            if (!encode_row(t, &next[y].cells, &colors)) goto done;
+            if (!encode_row(t, &next[y], (uint32_t)y, &colors)) goto done;
             next[y].changed = revision;
             if (previous && previous->cells.len == next[y].cells.len &&
                 memcmp(previous->cells.data, next[y].cells.data, next[y].cells.len) == 0) {
@@ -591,6 +638,7 @@ const uint8_t *nova_ghostty_frame(uintptr_t handle, uint64_t known, uint64_t kno
     }
     uint32_t count = 0;
     for (size_t i = 0; i < t->frame_rows; i++) if (!base || t->frame[i].changed > base) {
+        if (t->frame[i].has_links) put32(out->data + 68, 1);
         if (!word(t, out, (uint32_t)i) || !word(t, out, (uint32_t)t->frame[i].cells.len) ||
             !append(t, out, t->frame[i].cells.data, t->frame[i].cells.len)) return NULL;
         count++;

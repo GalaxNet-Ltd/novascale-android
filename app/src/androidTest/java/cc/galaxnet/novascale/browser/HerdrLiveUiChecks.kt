@@ -480,6 +480,11 @@ internal object HerdrLiveUiChecks {
             test.runOnMainSync { controller.send("python3 nova_fixture_colors.py\r".toByteArray(), controller.state.value.snapshotTarget) }
             fun colorRun(marker: String) = controller.state.value.snapshot?.rows?.flatMap { it.runs }?.firstOrNull { marker in it.text }
             until("dark startup colors") { colorRun("NOVA_CONTRAST")?.foregroundArgb == theme.value.foreground }
+            until("OSC 8 target survives remote frame rendering") {
+                controller.state.value.snapshot?.rows?.any { row ->
+                    row.links.any { it.destination() == "https://fixture.invalid/remote" }
+                } == true
+            }
             val explicit = checkNotNull(colorRun("NOVA_EXPLICIT"))
             val light = TerminalThemeCatalog.resolve("nova_light", emptyList())
             test.runOnMainSync { theme.value = light }

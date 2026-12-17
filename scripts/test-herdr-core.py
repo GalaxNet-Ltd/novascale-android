@@ -38,7 +38,8 @@ UPLOAD = dict(terminal="t2", name="fixture.txt", data=base64.b64encode(b"private
 PICKER_UPLOAD = dict(terminal="t3", name="document.txt", data=base64.b64encode(b"picker fixture\n").decode())
 COMPLETION = (b"printf '\\033]7501;state=working\\007'; sleep 1; "
               b"printf '\\033]7501;state=done\\007\\033]7501;state=done\\007'; sleep 1\r")
-ANDROID_INPUTS = (INPUTS[0], COMPLETION, INPUTS[2], INPUTS[1], INPUTS[2])
+RETAINED_LINK = b"printf '\\033]8;;https://fixture.invalid/core\\007NOVA_CORE_RETAINED_%s\\033]8;;\\007\\n' $v\r"
+ANDROID_INPUTS = (INPUTS[0], COMPLETION, INPUTS[2], RETAINED_LINK, INPUTS[2])
 CLIPBOARD_NAME = re.compile(r"clipboard-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.png")
 
 

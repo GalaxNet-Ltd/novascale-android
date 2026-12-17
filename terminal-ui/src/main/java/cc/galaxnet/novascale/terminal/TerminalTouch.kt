@@ -35,11 +35,24 @@ internal class TerminalTouch(private val view: NovaTerminalView) {
     private var multi = false
     private var zoom = false
     private var selectionDrag = false
+    private var tappedLink: LinkHit? = null
+    private var mouseLink: LinkHit? = null
+    private var linkButton = 0
+    private val slop = android.view.ViewConfiguration.get(view.context).scaledTouchSlop
     private var scale = 1f
     private var touchSize = 0f
     private val gestures = GestureDetector(view.context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDown(e: MotionEvent): Boolean = true
+        override fun onDown(e: MotionEvent): Boolean {
+            tappedLink = view.linkAt(e.x, e.y)
+            return true
+        }
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            // Never retarget a delayed single tap to new output under the finger.
+            tappedLink?.let {
+                tappedLink = null
+                view.showLink(it, false, 0, e.metaState)
+                return true
+            }
             view.performClick()
             view.requestTerminalInput()
             if (view.mouseTracking) {
@@ -72,6 +85,9 @@ internal class TerminalTouch(private val view: NovaTerminalView) {
     })
 
     fun cancel(sendRelease: Boolean = true) {
+        tappedLink = null
+        mouseLink = null
+        view.hoverLink(null)
         if (sendRelease) release() else held = null
         val now = android.os.SystemClock.uptimeMillis()
         val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
@@ -120,7 +136,11 @@ internal class TerminalTouch(private val view: NovaTerminalView) {
             view.scrollRows(terminalWheelRows(event.getAxisValue(MotionEvent.AXIS_VSCROLL)), event.x, event.y, event.metaState)
             return true
         }
-        if (event.actionMasked == MotionEvent.ACTION_HOVER_MOVE && view.mouseTracking) {
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) view.hoverLink(null)
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_MOVE || event.actionMasked == MotionEvent.ACTION_HOVER_ENTER) {
+            val hit = view.linkAt(event.x, event.y)
+            view.hoverLink(hit)
+            if (!view.mouseTracking) return hit != null
             view.mouse(3, event.x, event.y, event.metaState, motion = true)
             return true
         }
@@ -129,14 +149,37 @@ internal class TerminalTouch(private val view: NovaTerminalView) {
     private fun mousePointer(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (event.buttonState and MotionEvent.BUTTON_TERTIARY == 0) {
+                    mouseLink = view.linkAt(px, py)
+                    if (mouseLink != null) {
+                        linkButton = if (event.buttonState and MotionEvent.BUTTON_SECONDARY != 0) 2 else 0
+                        return true
+                    }
+                }
                 view.requestTerminalInput(false)
                 if (view.mouseTracking) press(if (event.buttonState and MotionEvent.BUTTON_SECONDARY != 0) 2
                     else if (event.buttonState and MotionEvent.BUTTON_TERTIARY != 0) 1 else 0, px, py, meta)
                 else { view.selectWord(px, py); selectionDrag = view.startSelectionDrag(px, py) }
             }
-            MotionEvent.ACTION_MOVE -> if (held != null) view.mouse(held!!, px, py, meta, motion = true)
-                else if (selectionDrag) view.moveSelection(px, py)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { release(); selectionDrag = false; view.endSelectionDrag() }
+            MotionEvent.ACTION_MOVE -> {
+                mouseLink?.let {
+                    if (abs(px - it.x) <= slop && abs(py - it.y) <= slop) return true
+                    mouseLink = null
+                    if (view.mouseTracking) press(linkButton, it.x, it.y, meta)
+                    else { view.selectWord(it.x, it.y); selectionDrag = view.startSelectionDrag(it.x, it.y) }
+                }
+                if (held != null) view.mouse(held!!, event.x, event.y, meta, motion = true)
+                else if (selectionDrag) view.moveSelection(event.x, event.y)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val hit = mouseLink
+                mouseLink = null
+                if (hit != null && event.actionMasked == MotionEvent.ACTION_UP && view.linkAt(px, py)?.span === hit.span) {
+                    val direct = linkButton == 0 && meta and android.view.KeyEvent.META_CTRL_ON != 0
+                    view.showLink(hit, direct, linkButton, meta)
+                }
+                release(); selectionDrag = false; view.endSelectionDrag()
+            }
         }
         return true
     }

@@ -8,6 +8,7 @@ package cc.galaxnet.novascale.herdr
 import android.content.Context
 import cc.galaxnet.novascale.NovaScaleApplication
 import cc.galaxnet.novascale.R
+import cc.galaxnet.novascale.files.LinkedSftpHost
 import cc.galaxnet.novascale.core.TailnetBackend
 import cc.galaxnet.novascale.core.TerminalRenderSnapshot
 import cc.galaxnet.novascale.nativecore.NativeSession
@@ -341,6 +342,18 @@ internal class HerdrController(
         if (target.terminal != null || target.bootId.isBlank() || target.bootId != current.navigation.bootId ||
             target.paneId != current.navigation.focusedPaneId || knownHosts.fingerprint(saved) != fingerprint) return null
         return TerminalUploadRoute.Sftp(active, saved, tailnet, fingerprint)
+    }
+
+    fun linkHost(target: HerdrInputTarget): LinkedSftpHost? {
+        val current = state.value
+        val saved = config ?: return null
+        val fingerprint = connectionFingerprint ?: return null
+        if (!current.connected || current.recovering || current.actionPending != null ||
+            session?.id != target.sessionId || current.snapshotTarget != target ||
+            knownHosts.fingerprint(saved) != fingerprint) return null
+        // A registered machine behind Core is not necessarily the SSH endpoint.
+        if (core && (current.coreTarget == null || current.coreTarget.machineCoreId != null)) return null
+        return LinkedSftpHost(saved, tailnet, fingerprint)
     }
 
     fun uploadTarget(): HerdrUploadTarget? {

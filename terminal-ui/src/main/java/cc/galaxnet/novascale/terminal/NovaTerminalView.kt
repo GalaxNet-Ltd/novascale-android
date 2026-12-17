@@ -45,6 +45,8 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
     private var frame: TerminalRenderSnapshot? = null
     private var findRequest: (() -> Unit)? = null
     private var finding = false
+    private var onLink: ((TerminalLink) -> Unit)? = null
+    private var hover: IntRange? = null
     private var matches: TerminalFindResult? = null
     private var typeface = Typeface.MONOSPACE
     internal var fontSizeSp = 8f
@@ -75,6 +77,8 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
     private var oneShot = TerminalKeyModifiers()
     private var accent = 0
     private var connection: TerminalInputConnection? = null
+    // Android resolves clickable spans by ID against the next accessibility snapshot.
+    private var accessibleLinks: CharSequence? = null
     private var accessibilityPending = false
     private val accessibilityUpdate = Runnable {
         accessibilityPending = false
@@ -97,6 +101,10 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         if (previous == value) return
         if (previous?.mouseFlags != value.mouseFlags) pointer.cancel(sendRelease = false)
         if (previous?.rows != value.rows || previous?.columns != value.columns) clearSelection()
+        if (previous?.rows != value.rows) {
+            hover = null
+            accessibleLinks = null
+        }
         frame = value
         images.submit(value.images)
         if (previous?.rows != value.rows && !accessibilityPending &&
@@ -111,7 +119,9 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         resizeToken: Any? = null, onResizePixels: ((Int, Int, Int, Int) -> Unit)? = null,
         onScroll: ((Int) -> Unit)? = null, onModifiersConsumed: (() -> Unit)? = null,
         onRemoteScroll: ((ByteArray) -> Unit)? = null, inputToken: Any? = resizeToken,
-        onClipboardPaste: ((ClipData) -> CharSequence?)? = null) {
+        onClipboardPaste: ((ClipData) -> CharSequence?)? = null,
+        onLink: ((TerminalLink) -> Unit)? = null) {
+        this.onLink = onLink
         val inputChanged = inputBinding != inputToken || input == null && onInput != null
         if (inputChanged || onInput == null) {
             pointer.cancel()
@@ -340,6 +350,36 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         else -> false
     }
 
+    internal fun linkAt(x: Float, y: Float): LinkHit? {
+        val snapshot = frame ?: return null
+        if (onLink == null || finding || anchor != null || x < 0 || y < 0 ||
+            x >= snapshot.columns * fonts.cellWidth || y >= snapshot.rowCount * fonts.cellHeight) return null
+        val point = cell(x, y) ?: return null
+        val row = snapshot.rows.getOrNull(point.row) ?: return null
+        val span = row.links.firstOrNull { point.column in it.start until it.end } ?: return null
+        return LinkHit(point.row, span, x, y)
+    }
+
+    internal fun showLink(hit: LinkHit, direct: Boolean, button: Int, meta: Int) {
+        val binding = inputBinding
+        fun current() = isAttachedToWindow && isShown && binding == inputBinding &&
+            linkAt(hit.x, hit.y)?.span === hit.span
+        if (!current()) return
+        val uri = hit.span.destination() ?: return
+        val sendClick: (() -> Unit)? = if (!mouseTracking) null else ({
+            if (current() && mouseTracking) {
+                mouse(button, hit.x, hit.y, meta)
+                mouse(button, hit.x, hit.y, meta, release = true)
+            }
+        })
+        onLink?.invoke(TerminalLink(uri, direct, sendClick))
+    }
+
+    internal fun hoverLink(hit: LinkHit?) {
+        val range = hit?.let { frame?.linkRange(it.row, it.span) }
+        if (hover != range) { hover = range; postInvalidateOnAnimation() }
+    }
+
     override fun performClick(): Boolean { super.performClick(); return true }
     override fun onTouchEvent(event: MotionEvent): Boolean = pointer.touch(event)
     override fun onGenericMotionEvent(event: MotionEvent): Boolean = pointer.generic(event) || super.onGenericMotionEvent(event)
@@ -481,6 +521,16 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         renderer.text(canvas, snapshot)
         images.draw(canvas, snapshot.images, fonts.cellWidth, fonts.cellHeight, 0, Int.MAX_VALUE)
         if (finding) drawFindMatches(canvas, snapshot)
+        if (!finding && anchor == null) hover?.let { range ->
+            overlay.color = snapshot.defaultForegroundArgb
+            for (row in range.first / snapshot.columns..range.last / snapshot.columns) {
+                val left = (range.first - row * snapshot.columns).coerceAtLeast(0)
+                val right = (range.last + 1 - row * snapshot.columns).coerceAtMost(snapshot.columns)
+                val bottom = (row + 1) * fonts.cellHeight
+                canvas.drawRect(left * fonts.cellWidth, bottom - resources.displayMetrics.density,
+                    right * fonts.cellWidth, bottom, overlay)
+            }
+        }
         selectionBounds()?.let { (start, end) ->
             for (row in start.row..end.row) {
                 val left = (if (row == start.row) start.column else 0) * fonts.cellWidth
@@ -516,13 +566,43 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         super.onInitializeAccessibilityNodeInfo(info)
         info.className = "android.widget.EditText"
         info.isEditable = true; info.isScrollable = true
-        info.text = frame?.accessibleText().orEmpty()
+        val snapshot = frame
+        info.text = if (snapshot != null && onLink != null && !finding && snapshot.rows.any { it.links.isNotEmpty() }) {
+            accessibleLinks ?: linkText(snapshot).also { accessibleLinks = it }
+        } else snapshot?.accessibleText().orEmpty()
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_COPY)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_PASTE)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_SELECTION)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
     }
+
+    private fun linkText(snapshot: TerminalRenderSnapshot): CharSequence {
+        val text = android.text.SpannableString(snapshot.accessibleText())
+        var count = 0
+        var offset = 0
+        for (row in snapshot.rows) {
+            val cells = row.cellText
+            if (cells != null) for (link in row.links) {
+                // Bound the accessibility parcel even on a grid of single-cell links.
+                if (++count > 256) return text
+                val start = offset + cells.textOffset(link.start)
+                val end = offset + cells.textOffset(link.end)
+                if (start >= end || end > text.length) continue
+                val index = row.rowIndex
+                text.setSpan(object : android.text.style.ClickableSpan() {
+                    override fun onClick(widget: View) {
+                        val hit = LinkHit(index, link, (link.start + .5f) * fonts.cellWidth,
+                            (index + .5f) * fonts.cellHeight)
+                        showLink(hit, false, 0, 0)
+                    }
+                }, start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            offset += row.runs.sumOf { it.text.length } + 1
+        }
+        return text
+    }
+
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean = when (action) {
         AccessibilityNodeInfo.ACTION_COPY -> editAction(android.R.id.copy)
         AccessibilityNodeInfo.ACTION_PASTE -> pasteFromClipboard()
@@ -572,7 +652,7 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         clearRenderCaches()
         super.onDetachedFromWindow()
     }
-    fun clearRenderCaches() { renderer.clear(); fonts.clearMeasurements(); images.clear(); postInvalidateOnAnimation() }
+    fun clearRenderCaches() { accessibleLinks = null; renderer.clear(); fonts.clearMeasurements(); images.clear(); postInvalidateOnAnimation() }
     /** Allows a controlled cache on/off comparison without replacing the renderer or native core. */
     fun setRenderCachingEnabled(enabled: Boolean) { renderer.cacheEnabled = enabled; postInvalidateOnAnimation() }
     fun renderingStats(): TerminalRenderStats = renderer.stats()

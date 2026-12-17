@@ -605,7 +605,11 @@ fn native_terminal_probe<'local>(
             return JByteArray::new(env, 0);
         }
     }
+    #[cfg(feature = "ghostty")]
+    terminal.feed(b"\x1b]8;;https://fixture.invalid/docs\x07");
     terminal.feed(b"\x1b[1;32mGhostty\x1b[0m");
+    #[cfg(feature = "ghostty")]
+    terminal.feed(b"\x1b]8;;\x1b\\");
     let snapshot = terminal.snapshot_bytes();
     #[cfg(feature = "ghostty")]
     {

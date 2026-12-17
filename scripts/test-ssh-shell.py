@@ -434,7 +434,7 @@ class Handler(socketserver.BaseRequestHandler):
             # Keep both ends far enough apart that local Find has to scroll.
             # The exact next PTY bytes also prove the query stayed on the device.
             channel.sendall(b"milestone first\r\n" + b"build output\r\n" * 110 +
-                            b"milestone last\r\nNOVA_CLIENT\r\n")
+                            b"milestone last\r\n\x1b]8;;https://fixture.invalid/ssh\x07NOVA_CLIENT\x1b]8;;\x07\r\n")
             expect(channel, b"\x02q")
             if self.server.receipts != ["file"]:
                 raise RuntimeError("Client detached before its SFTP receipt")

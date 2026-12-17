@@ -6,6 +6,8 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
+import cc.galaxnet.novascale.terminal.TerminalLink
 import android.view.MotionEvent
 import cc.galaxnet.novascale.core.GhosttySnapshotParser
 import cc.galaxnet.novascale.core.TerminalRenderSnapshot
@@ -39,6 +41,62 @@ internal object TerminalGestureChecks {
             view = NovaTerminalView(activity)
             activity.setContentView(view)
             view.layout(0, 0, 800, 600)
+            view.submitSnapshot(TerminalRenderSnapshot(80, 24, emptyList(), mouseFlags = 4 or 16))
+            view.setTerminalCallbacks(onInput = { sent += it.decodeToString() }, onResize = { _, _ -> }, onScroll = { scrolled += it })
+        }
+        val links = mutableListOf<TerminalLink>()
+        instrumentation.waitForIdleSync()
+        instrumentation.runOnMainSync {
+            view.submitSnapshot(probe.copy(mouseFlags = 4 or 16))
+            view.setTerminalCallbacks({ sent += it.decodeToString() }, null, onLink = { links += it })
+            event(MotionEvent.ACTION_DOWN, 3f, 3f)
+            event(MotionEvent.ACTION_UP, 3f, 3f)
+        }
+        SystemClock.sleep(400)
+        instrumentation.runOnMainSync {
+            val link = links.single()
+            check(!link.direct && link.uri == "https://fixture.invalid/docs" && sent.isEmpty())
+            checkNotNull(link.sendClick).invoke()
+            check(sent == listOf("\u001b[<0;1;1M", "\u001b[<0;1;1m"))
+            sent.clear()
+            val node = view.createAccessibilityNodeInfo()
+            val text = node.text as android.text.Spanned
+            val targets = text.getSpans(0, text.length, android.text.style.ClickableSpan::class.java)
+            check(targets.size == 1 && text.getSpanStart(targets[0]) == 0 && text.getSpanEnd(targets[0]) == 7)
+            check(!text.contains("fixture.invalid"))
+            val hover = NovaTerminalView::class.java.getDeclaredField("hover").apply { isAccessible = true }
+            for (action in listOf(MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_EXIT)) {
+                val now = SystemClock.uptimeMillis()
+                val move = MotionEvent.obtain(now, now, action, 3f, 3f, 0)
+                move.source = InputDevice.SOURCE_MOUSE
+                view.dispatchGenericMotionEvent(move)
+                move.recycle()
+                if (action == MotionEvent.ACTION_HOVER_MOVE) check(hover.get(view) == 0..6)
+                if (action == MotionEvent.ACTION_HOVER_EXIT) check(hover.get(view) == null)
+            }
+            fun mouse(button: Int, meta: Int) {
+                val now = SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val props = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
+                    val coords = MotionEvent.PointerCoords().apply { x = 3f; y = 3f }
+                    val e = MotionEvent.obtain(now, now, action, 1, arrayOf(props), arrayOf(coords), meta,
+                        if (action == MotionEvent.ACTION_DOWN) button else 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
+                    view.dispatchTouchEvent(e)
+                    e.recycle()
+                }
+            }
+            mouse(MotionEvent.BUTTON_PRIMARY, KeyEvent.META_CTRL_ON)
+            mouse(MotionEvent.BUTTON_SECONDARY, 0)
+            check(links.map { it.direct } == listOf(false, true, false) && sent.isEmpty())
+            event(MotionEvent.ACTION_DOWN, 3f, 3f)
+            event(MotionEvent.ACTION_UP, 3f, 3f)
+            // An identical-looking new row must not receive either delayed action.
+            view.submitSnapshot(GhosttySnapshotParser.parse(NativeCore.nativeTerminalProbe()).copy(mouseFlags = 4 or 16))
+            checkNotNull(link.sendClick).invoke()
+        }
+        SystemClock.sleep(400)
+        instrumentation.runOnMainSync {
+            check(links.size == 3 && sent.isEmpty())
             view.submitSnapshot(TerminalRenderSnapshot(80, 24, emptyList(), mouseFlags = 4 or 16))
             view.setTerminalCallbacks(onInput = { sent += it.decodeToString() }, onResize = { _, _ -> }, onScroll = { scrolled += it })
         }

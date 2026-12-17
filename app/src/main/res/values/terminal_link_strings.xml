@@ -1,0 +1,13 @@
+<resources>
+    <string name="terminal_link_title">Terminal link</string>
+    <string name="terminal_link_external">Open in external browser</string>
+    <string name="terminal_link_browser">Open in NovaScale Browser</string>
+    <string name="terminal_link_browser_local">NovaScale blocks device-local addresses. To reach a remote service, use its tailnet name or IP address.</string>
+    <string name="terminal_link_confirm_host">The link names a different host. Open this path on the connected SSH host %1$s.</string>
+    <string name="terminal_link_mail">Open in email app</string>
+    <string name="terminal_link_sftp">Open in SFTP</string>
+    <string name="terminal_link_click">Send click to terminal</string>
+    <string name="terminal_link_unavailable">Unable to open this link.</string>
+    <string name="terminal_link_wrong_host">This path cannot be verified on the connected SSH host.</string>
+    <string name="terminal_link_guide">Tap an underlined OSC 8 link to see its destination and actions. In mouse mode, choose Send click to terminal to pass the click through. With a mouse, hover to highlight, right-click for actions or Ctrl+click to open directly.</string>
+</resources>

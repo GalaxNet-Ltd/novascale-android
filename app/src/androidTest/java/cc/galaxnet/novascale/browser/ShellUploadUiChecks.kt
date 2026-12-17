@@ -77,7 +77,12 @@ internal class ShellUploadUiChecks(
                 val tmux = config.shellOptions.tmux
                 click(if (tmux) "work demo" else "upload-test")
                 frame("NOVA_CLIENT")
-                if (!tmux) TerminalFindChecks(test, activity).ssh(::frame)
+                if (!tmux) {
+                    check(runtime.state.value.snapshot?.rows?.any { row ->
+                        row.links.any { it.destination() == "https://fixture.invalid/ssh" }
+                    } == true)
+                    TerminalFindChecks(test, activity).ssh(::frame)
+                }
                 fun pasteAttachment(source: File) {
                     ready()
                     val uri = FileProvider.getUriForFile(activity, activity.packageName + ".files", source)

@@ -9,6 +9,7 @@ package cc.galaxnet.novascale.terminalfeature
 import android.content.Context
 import cc.galaxnet.novascale.NovaScaleApplication
 import cc.galaxnet.novascale.R
+import cc.galaxnet.novascale.files.LinkedSftpHost
 import cc.galaxnet.novascale.core.TailnetBackend
 import cc.galaxnet.novascale.core.TerminalRenderSnapshot
 import cc.galaxnet.novascale.nativecore.NativeSession
@@ -88,6 +89,7 @@ internal interface TerminalRuntime : AutoCloseable {
     fun selectShell(choices: ShellChoices, target: ShellTarget, create: Boolean) = Unit
 
     fun send(bytes: ByteArray)
+    fun linkHost(target: ShellInputTarget): LinkedSftpHost? = null
     fun pasteUpload(bytes: ByteArray, target: ShellInputTarget): Boolean = false
 
     fun resize(newColumns: Int, newRows: Int)
@@ -147,12 +149,22 @@ internal class TerminalConnectionController(
         }
     }
 
-    private fun uploadRoute(target: ShellUploadTarget): TerminalUploadRoute.Sftp? {
-        val session = activeShell(target.input) ?: return null
+    override fun linkHost(target: ShellInputTarget): LinkedSftpHost? {
+        activeShell(target) ?: return null
+        return verifiedHost()
+    }
+
+    private fun verifiedHost(): LinkedSftpHost? {
         val config = lastConfig ?: return null
         val verified = connectionFingerprint ?: return null
         if (knownHosts.fingerprint(config) != verified) return null
-        return TerminalUploadRoute.Sftp(session, config, tailnet, verified)
+        return LinkedSftpHost(config, tailnet, verified)
+    }
+
+    private fun uploadRoute(target: ShellUploadTarget): TerminalUploadRoute.Sftp? {
+        val session = activeShell(target.input) ?: return null
+        val host = verifiedHost() ?: return null
+        return TerminalUploadRoute.Sftp(session, host.config, host.tailnet, host.fingerprint)
     }
 
     override fun pasteUpload(bytes: ByteArray, target: ShellInputTarget): Boolean {

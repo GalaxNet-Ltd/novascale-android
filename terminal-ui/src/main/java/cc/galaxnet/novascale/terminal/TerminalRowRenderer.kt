@@ -91,7 +91,7 @@ internal class TerminalRowRenderer(val fonts: TerminalFonts) {
             }
         }
         val bytes = 128 + columns * 4 + source.runs.sumOf { 64 + it.text.length * 4 } +
-            glyphs.sumOf { 80 + it.text.length * 2 }
+            glyphs.sumOf { 80 + it.text.length * 2 } + source.links.sumOf { 64 + it.byteCount }
         val result = Row(source, columns, glyphs, bytes)
         if (cacheEnabled && hardware && Build.VERSION.SDK_INT >= 29) {
             result.display = RowDisplay(ceil(columns * fonts.cellWidth).toInt(), ceil(fonts.cellHeight).toInt(),
@@ -134,6 +134,8 @@ internal class TerminalRowRenderer(val fonts: TerminalFonts) {
         }
     }
     private fun drawGlyphs(canvas: Canvas, row: Row, color: Int?) {
+        val links = row.source.links
+        var linkIndex = 0
         for (glyph in row.glyphs) {
             val x = glyph.column * fonts.cellWidth
             val width = glyph.columns * fonts.cellWidth
@@ -147,6 +149,20 @@ internal class TerminalRowRenderer(val fonts: TerminalFonts) {
             if (glyph.underline) {
                 fill.color = color ?: glyph.underlineColor
                 canvas.drawRect(x, fonts.cellHeight - 2f, x + width, fonts.cellHeight - 1f, fill)
+            }
+            // ASCII runs can contain several distinct links as well as plain text.
+            while (linkIndex < links.size) {
+                val link = links[linkIndex]
+                val right = glyph.column + glyph.columns
+                if (link.start >= right) break
+                if (!glyph.underline && link.end > glyph.column) {
+                    fill.color = color ?: glyph.foreground
+                    fill.alpha = 130
+                    canvas.drawRect(maxOf(link.start, glyph.column) * fonts.cellWidth, fonts.cellHeight - 2f,
+                        minOf(link.end, right) * fonts.cellWidth, fonts.cellHeight - 1f, fill)
+                }
+                if (link.end > right) break
+                linkIndex++
             }
             if (glyph.strikethrough) {
                 fill.color = color ?: glyph.foreground

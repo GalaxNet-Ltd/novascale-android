@@ -661,9 +661,53 @@ Record:
 
 Known pre-release gaps are physical ARM64 coverage, API 28/35/36 coverage,
 Doze/process-pressure and multi-window stress, foreground-service Play Console
-declaration review, accessibility review, terminal selection and URL
+declaration review, accessibility review, plain-text URL
 recognition, durable reconnect UX, expanded SFTP operations, and Play release
 preparation.
+
+## OSC 8 terminal links
+
+Try these commands in a disposable SSH tab.
+
+```sh
+printf '\033]8;;https://example.org/docs\033\\Open docs\033]8;;\033\\\n'
+printf '\033]8;;file:///tmp\007Remote folder\033]8;;\007\n'
+printf '\033]8;;file://other-name.invalid/tmp\007Different hostname\033]8;;\007\n'
+printf '\033]8;;http://127.0.0.1:8080/health\007Device-local URL\033]8;;\007\n'
+```
+
+- Tap or right-click a link to inspect its destination. Hover to highlight
+  the span. Ctrl+click opens supported targets directly. Verify selection
+  still copies the label, while **Copy link** copies its destination.
+- Check that **Open docs** shows both browsers. **Device-local URL** should
+  explain why **Open in NovaScale Browser** is disabled.
+- Check the link sheet in both themes and with larger text. Open actions
+  should span the sheet, with equal-width copy and share buttons below.
+  Tab through the actions in reading order. Test touch and mouse input
+  near both button edges and confirm the horizontal gap ignores clicks.
+- **Remote folder** should open the remote directory over SFTP. Ctrl+click
+  **Different hostname** and verify the menu names the connected SSH host.
+  Choose **Open in SFTP** to open that host's directory. The link must never
+  cause a connection to `other-name.invalid`.
+- Open a directory, then a file inside the SFTP sheet. Verify that **Close**,
+  system Back, tapping outside and swiping down can each return directly to
+  the same terminal tab. The file toolbar arrow should still show the folder.
+  Try dismissing after an edit. Cancel should keep the edit, Discard should
+  leave the remote file unchanged and Save should close only after success.
+  The `sftp-links` fixture checks editor dismissal and preserves a separate
+  Files session while the terminal sheet opens and closes.
+- Check a percent-encoded filename with a line fragment, a missing file and
+  an SFTP-disabled host. Check that a registered machine behind Herdr Core
+  only offers copy actions for files.
+- Check email, unknown schemes, an unsafe URL and a disabled browser proxy.
+  No link opens on output alone. In mouse mode only **Send click to terminal**
+  forwards the tap. Double tap, drag, Find and scroll should keep working.
+- The native frame test covers split BEL/ST, adjacent and wrapped spans,
+  wide cells, scrollback, alternate screen, hidden text, size bounds and
+  target changes during holds. The JVM tests cover the decoder and URI policy.
+  The Android `mouse` suite covers delayed taps, mouse passthrough and modifier
+  clicks. The SSH and Herdr Core and Remote UI fixtures above check live link
+  metadata from the respective session paths.
 
 ## Terminal Find
 

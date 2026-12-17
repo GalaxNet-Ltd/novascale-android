@@ -216,7 +216,82 @@ static void terminal_search(void) {
     nova_ghostty_destroy(t);
 }
 
+static const uint8_t *link_trailer(const uint8_t *p, unsigned row) {
+    assert(u32(p+68) == 1);
+    const uint8_t *record = p + 80 + u32(p+28)*24;
+    for (unsigned i = 0; i < u32(p+60); i++) {
+        const uint8_t *end = record + 8 + u32(record+4);
+        if (u32(record) == row) {
+            const uint8_t *cell = record + 8;
+            for (unsigned col = 0; col < u32(p+24); col++) cell += 20 + u32(cell+16);
+            assert(cell + 17 <= end);
+            return cell;
+        }
+        record = end;
+    }
+    abort();
+}
+static void hyperlinks(void) {
+    uintptr_t t = nova_ghostty_create(6, 3, 100); assert(t);
+    const char *s = "\033]8;id=9;https://a\007界text1\033]8;;https://b\033\\B\033]8;;\033\\";
+    for (; *s; s++) nova_ghostty_write(t, (const uint8_t*)s, 1);
+    size_t length;
+    uint8_t *f = frame(t, 0, &length);
+    const uint8_t *links = link_trailer(f, 0);
+    assert(u32(links) && !u32(links+4) && u32(links+8)==6 && u32(links+12)==9);
+    assert(!memcmp(links+16,"https://a",9));
+    links = link_trailer(f, 1);
+    assert(!u32(links) && u32(links+8)==1 && !memcmp(links+16,"https://a",9));
+    assert(u32(links+25)==1 && u32(links+29)==2 && !memcmp(links+37,"https://b",9));
+    free(f);
+    feed(t, "\033[?2026h\r\033]8;;https://c\0071\033]8;;\007");
+    f = frame(t, 0, &length);
+    assert(!memcmp(link_trailer(f, 1)+16,"https://a",9));
+    uint64_t revision = u64(f+8);
+    free(f);
+    feed(t, "\033[?2026l");
+    f = frame(t, revision, &length);
+    assert(!memcmp(link_trailer(f, 1)+16,"https://c",9));
+    free(f);
+    feed(t, "\r\n\r\n");
+    nova_ghostty_scroll(t, -1);
+    f = frame(t, 0, &length);
+    assert(!memcmp(link_trailer(f, 0)+16,"https://a",9));
+    free(f);
+    nova_ghostty_destroy(t);
+
+    t = nova_ghostty_create(16, 3, 100); assert(t);
+    feed(t, "\033[?1049h\033]8;;https://a\007docs\033]8;;\007");
+    f = frame(t, 0, &length);
+    assert(!memcmp(link_trailer(f, 0)+16, "https://a", 9));
+    free(f);
+    feed(t, "\033[?1049l\033[8m\033]8;;https://hidden\007secret\033]8;;\007\033[0m");
+    f = frame(t, 0, &length); assert(!u32(f+68)); free(f);
+    // Ghostty 1.1 uses a fixed 2048-byte OSC 8 buffer including delimiter and terminator.
+    char target[2048];
+    memset(target, 'x', sizeof(target) - 1);
+    target[2047] = 0;
+    feed(t, "\r\033]8;;"); feed(t, target); feed(t, "\007label\033]8;;\007");
+    f = frame(t, 0, &length); assert(!u32(f+68)); free(f);
+    target[2046] = 0;
+    for (int i = 0; i < 8; i++) {
+        target[0] = 'a' + i;
+        feed(t, "\033]8;;"); feed(t, target); feed(t, "\007x\033]8;;\007");
+    }
+    f = frame(t, 0, &length);
+    links = link_trailer(f, 0);
+    assert(u32(links + 12) == 2046);
+    // Seven targets fit the per-row budget. The eighth label still renders as text.
+    assert(links + 4 + 7 * (12 + 2046) == f + 80 + 3*24 + 8 + u32(f+80+3*24+4));
+    char row[32];
+    first_row(t, row, sizeof(row));
+    assert(!strncmp(row, "labelxxxxxxxx", 13));
+    free(f);
+    nova_ghostty_destroy(t);
+}
+
 int main(void) {
+    hyperlinks();
     terminal_search();
     modified_keys();
     shell_focus();

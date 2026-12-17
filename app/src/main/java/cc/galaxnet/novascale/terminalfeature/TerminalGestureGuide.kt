@@ -22,7 +22,7 @@ internal fun TerminalGestureGuide(onDismiss: () -> Unit) {
         title = { Text(stringResource(R.string.terminal_gestures)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                for (text in listOf(R.string.gestures_modes, R.string.gestures_tap, R.string.gestures_swipe,
+                for (text in listOf(R.string.gestures_modes, R.string.gestures_tap, R.string.terminal_link_guide, R.string.gestures_swipe,
                     R.string.gestures_drag, R.string.gestures_secondary, R.string.gestures_selection, R.string.gestures_pinch, R.string.gestures_mouse)) {
                     Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
                 }

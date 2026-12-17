@@ -73,6 +73,8 @@ data class TerminalRowSnapshot(
     val cellText: TerminalCellTextLayout? = null,
     val identity: TerminalRowIdentity? = null,
     val contentRevision: Long = 0,
+    val links: List<TerminalLinkSpan> = emptyList(),
+    val linksWrap: Boolean = false,
 ) {
     internal fun textAt(column: Int, columns: Int): String {
         cellText?.takeIf { it.columnCount == columns }?.let { return it.textAt(column) }
@@ -114,6 +116,8 @@ class TerminalCellTextLayout private constructor(
         require(cellEndOffsets.last() == text.length)
         require(cellEndOffsets.asSequence().zipWithNext().all { (left, right) -> left <= right })
     }
+
+    fun textOffset(column: Int): Int = if (column == 0) 0 else cellEndOffsets[column - 1]
 
     fun textAt(column: Int): String {
         require(column in cellEndOffsets.indices)

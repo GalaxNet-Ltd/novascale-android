@@ -138,7 +138,7 @@ internal class SftpViewModel(
     private val previewLimitExceededRequests = mutableSetOf<String>()
     private var closeEditorAfterSave = false
 
-    fun connect(config: RemoteConnectionConfig) {
+    fun connect(config: RemoteConnectionConfig, link: SftpLink? = null) {
         config.validate()?.let { error ->
             mutableState.value = mutableState.value.copy(status = error)
             return
@@ -155,6 +155,10 @@ internal class SftpViewModel(
             )
             try {
                 val expected = knownHosts.fingerprint(config)
+                if (link != null && (link.host.config != config || expected != link.host.fingerprint)) {
+                    mutableState.value = SftpConnectionState(status = uiText(R.string.host_key_changed_warning))
+                    return@launch
+                }
                 val start = withContext(Dispatchers.IO) { NativeSession.prepareSftp(config.request(expected)) }
                 val session = startRemoteSession(config, tailnet, start)
                 // A cancelled or superseded attempt must never publish a live
@@ -164,7 +168,7 @@ internal class SftpViewModel(
                     return@launch
                 }
                 nativeSession = session
-                eventJob = viewModelScope.launch(Dispatchers.IO) { pollEvents(session) }
+                eventJob = viewModelScope.launch(Dispatchers.IO) { pollEvents(session, link) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -498,6 +502,7 @@ internal class SftpViewModel(
     fun closeEditor() {
         closeEditorAfterSave = false
         mutableState.value = mutableState.value.copy(
+            status = uiPlural(R.plurals.item_count, mutableState.value.entries.size),
             editingPath = null,
             editingText = "",
             editorDirty = false,
@@ -542,7 +547,8 @@ internal class SftpViewModel(
         }
     }
 
-    private suspend fun pollEvents(session: NativeSession) {
+    private suspend fun pollEvents(session: NativeSession, link: SftpLink?) {
+        var pending = link?.takeUnless { it.path == "/" }
         while (viewModelScope.isActive && nativeSession === session) {
             val event = session.pollEvent(750) ?: continue
             when (event.type) {
@@ -553,19 +559,29 @@ internal class SftpViewModel(
                     update {
                         it.copy(
                             status = uiText(R.string.sftp_status_connected),
-                            busy = false,
+                            busy = true,
                             connected = true,
                         )
                     }
-                    session.list("/")
+                    session.list(pending?.let { parentRemotePath(it.path) } ?: "/")
                 }
-                "sftp_list" -> handleList(event)
+                "sftp_list" -> {
+                    handleList(event, session, pending)
+                    pending = null
+                }
                 "sftp_read" -> handleRead(event)
                 "sftp_write" -> handleWrite(event)
                 "sftp_create", "sftp_rename", "sftp_delete" -> handleMutation(event, session)
                 "sftp_transfer_progress" -> handleTransferProgress(event)
                 "sftp_upload", "sftp_download" -> handleTransferFinished(event, session)
-                "host_key_unknown", "host_key_changed" -> handleHostKey(event)
+                "host_key_unknown", "host_key_changed" -> {
+                    if (link == null) handleHostKey(event) else {
+                        // A file link cannot authorize a host-key change.
+                        update { it.copy(status = uiText(R.string.host_key_changed_warning), busy = false, connected = false) }
+                        session.close()
+                        return
+                    }
+                }
                 "error" -> update {
                     deletePreviewDownload()
                     it.copy(
@@ -622,7 +638,7 @@ internal class SftpViewModel(
         }
     }
 
-    private suspend fun handleList(event: NativeEvent) {
+    private suspend fun handleList(event: NativeEvent, session: NativeSession, link: SftpLink?) {
         val payload = event.payload ?: return
         payload.errorOrNull()?.let { error ->
             update { it.copy(status = error.asUiText(), busy = false) }
@@ -652,6 +668,15 @@ internal class SftpViewModel(
                 currentPath = payload.optString("path", "/"),
                 entries = entries,
             )
+        }
+        if (link != null) withContext(Dispatchers.Main.immediate) {
+            if (session !== nativeSession) return@withContext
+            val entry = entries.singleOrNull { it.path == link.path }
+            when {
+                entry?.isDirectory == true -> list(entry.path)
+                entry?.kind == "file" || entry?.targetKind == "file" -> preview(entry, link.limit)
+                else -> mutableState.value = mutableState.value.copy(status = uiText(R.string.sftp_link_unavailable))
+            }
         }
     }
 

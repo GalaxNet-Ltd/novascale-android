@@ -188,6 +188,7 @@ def main():
         # terminal's default foreground. No Codex login, prompt or project data.
         (fixture_root / "nova_fixture_colors.py").write_text(r'''
 import os
+os.write(1, b"\x1b]8;;https://fixture.invalid/remote\x07NOVA_LINK\x1b]8;;\x07\r\n")
 os.write(1, b"\x1b[0;39;48;2;48;57;89mNOVA_CONTRAST \x1b[2mNOVA_DIM \x1b[0;38;2;48;57;89;48;2;48;57;89mNOVA_EXPLICIT\x1b[0m\r\n")
 ''')
         # An independent API client scrolls the disposable pane while its

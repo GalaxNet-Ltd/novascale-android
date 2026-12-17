@@ -167,6 +167,7 @@ import cc.galaxnet.novascale.tailnet.TailnetViewModel
 import cc.galaxnet.novascale.tailnet.displayName
 import cc.galaxnet.novascale.tailnet.tailnetConfiguration
 import cc.galaxnet.novascale.terminalfeature.TerminalScreen
+import cc.galaxnet.novascale.terminalfeature.TerminalLinkOptions
 import cc.galaxnet.novascale.terminalfeature.TerminalSettingsScreen
 import cc.galaxnet.novascale.terminalfeature.TerminalSettingsViewModel
 import cc.galaxnet.novascale.terminalfeature.TerminalSessionRegistry
@@ -679,12 +680,16 @@ internal fun NovaScaleApp(
         }
         null -> Unit
     }
+    fun openBrowserTab(url: String) {
+        browserModel.newTab(url)
+        browserModel.active.pendingOpen = url
+        navigation.selectSection(AppSection.BROWSER)
+    }
+    val linkOptions = TerminalLinkOptions(filePreviewSettings, ::openBrowserTab)
     webAccessPeer?.let { peer ->
         cc.galaxnet.novascale.browser.HostWebAccessSheet(peer, onDismiss = { webAccessPeer = null }, onOpen = { url ->
             webAccessPeer = null
-            browserModel.newTab(url)
-            browserModel.active.pendingOpen = url
-            navigation.selectSection(AppSection.BROWSER)
+            openBrowserTab(url)
         })
     }
     var homeSessionsSelected by rememberSaveable { mutableStateOf(false) }
@@ -932,6 +937,7 @@ internal fun NovaScaleApp(
                     },
                 ) }
                 is AppDestination.TraditionalTerminal -> TraditionalConfigContent(current.host, traditionalHosts) { config -> TerminalScreen(
+                    linkOptions = linkOptions,
                     terminalSessions = terminalSessions,
                     sessionKey = current.sessionKey,
                     hostId = current.host.id,
@@ -963,6 +969,7 @@ internal fun NovaScaleApp(
                         }.controller
                     }
                     HerdrScreen(
+                        linkOptions = linkOptions,
                         controller = controller,
                         config = config,
                         hostName = current.host.name,
@@ -984,6 +991,7 @@ internal fun NovaScaleApp(
                         }.controller
                     }
                     HerdrScreen(
+                        linkOptions = linkOptions,
                         controller = controller,
                         config = savedConfiguration(current.peer, currentTailnetProfile),
                         hostName = current.peer.displayName,
@@ -1002,6 +1010,7 @@ internal fun NovaScaleApp(
                     peer = current.peer,
                 )
                 is AppDestination.Terminal -> key(sshRevision) { TerminalScreen(
+                    linkOptions = linkOptions,
                     terminalSessions = terminalSessions,
                     sessionKey = current.sessionKey,
                     hostId = current.peer.hostId(),
