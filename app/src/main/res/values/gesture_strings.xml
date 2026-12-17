@@ -1,6 +1,5 @@
 <resources>
     <string name="terminal_gestures">Terminal gestures</string>
-    <string name="terminal_gestures_summary">Touch, mouse, selection, and zoom</string>
     <string name="gestures_modes">Mouse reporting activates automatically when the remote application requests it. For tmux, enable “set -g mouse on”.</string>
     <string name="gestures_tap">Tap: focus the terminal and show the keyboard. In mouse-aware apps, also send a left click at the touched cell.</string>
     <string name="gestures_swipe">Swipe up or down: scroll the remote app using mouse-wheel events. When mouse reporting is off, scroll terminal history.</string>

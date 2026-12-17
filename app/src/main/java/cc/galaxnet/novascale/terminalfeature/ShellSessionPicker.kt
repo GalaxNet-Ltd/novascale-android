@@ -9,7 +9,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -180,14 +182,15 @@ internal fun ShellSessionPicker(
                 }
             }
         }
-        NovaSheetActions {
+        NovaSheetActions(Modifier.height(IntrinsicSize.Max)) {
+            val action = Modifier.weight(1f).fillMaxHeight()
             if (active != null) {
                 val createLabel = stringResource(R.string.shell_new, active.label)
                 NovaSheetButton(
                     label = stringResource(R.string.shell_new_action),
                     icon = NovaIcons.Add,
                     onClick = { creating = active.tool },
-                    modifier = Modifier.weight(1f).semantics { contentDescription = createLabel },
+                    modifier = action.semantics { contentDescription = createLabel },
                     style = if (active.names.isEmpty()) NovaSheetButtonStyle.Primary else NovaSheetButtonStyle.Tonal,
                 )
             }
@@ -195,7 +198,7 @@ internal fun ShellSessionPicker(
                 label = stringResource(R.string.shell_plain),
                 icon = NovaIcons.Terminal,
                 onClick = plain,
-                modifier = Modifier.weight(1f),
+                modifier = action,
                 style = if (active == null) NovaSheetButtonStyle.Primary else NovaSheetButtonStyle.Neutral,
             )
         }

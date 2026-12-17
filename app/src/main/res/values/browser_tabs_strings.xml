@@ -4,7 +4,6 @@
     <string name="app_language">App language</string>
     <string name="language_system">System default</string>
     <string name="browser_close_tab">Close tab</string>
-    <string name="section_misc">Misc</string>
     <plurals name="browser_tab_count">
         <item quantity="one">%1$d tab</item>
         <item quantity="other">%1$d tabs</item>

@@ -44,6 +44,7 @@ import androidx.webkit.WebViewFeature
 import cc.galaxnet.novascale.R
 import kotlinx.coroutines.launch
 import cc.galaxnet.novascale.NovaScaleApplication
+import cc.galaxnet.novascale.ui.NovaMenuDivider
 import cc.galaxnet.novascale.ui.NovaPrimaryButton
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -403,43 +404,39 @@ internal fun BrowserContent(session: ProxySession?, isSessionCurrent: (ProxySess
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.browser_actions)) }
                             DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.browser_find)) },
-                                    leadingIcon = { Icon(Icons.Outlined.Search, null) }, onClick = { menu = false; finding = true })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.browser_find)) }, onClick = { menu = false; finding = true })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.browser_add_favorite)) }, enabled = library != null && profileId != null,
-                                    leadingIcon = { Icon(Icons.Outlined.StarOutline, null) }, onClick = {
+                                    onClick = {
                                         menu = false; libraryError = false
                                         favoriteEditor = sites.firstOrNull { it.url == state.url }
                                             ?: BrowserSite("", state.url ?: state.address, state.title.ifBlank { browserDisplayHost(state.url ?: state.address) }, 0, false)
                                     })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.browser_favorites)) }, onClick = { menu = false; libraryPage = BrowserLibraryPage.FAVORITES })
                                 DropdownMenuItem(text = { Text(stringResource(R.string.browser_history)) }, onClick = { menu = false; libraryPage = BrowserLibraryPage.HISTORY })
-                                                                DropdownMenuItem(text = { Text(stringResource(R.string.browser_start_page)) },
-                                    leadingIcon = { Icon(Icons.Outlined.Home, null, tint = MaterialTheme.colorScheme.primary) }, onClick = { menu = false; requestedUrl = null })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.browser_copy_link)) },
-                                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = MaterialTheme.colorScheme.primary) }, onClick = {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.browser_start_page)) }, onClick = { menu = false; requestedUrl = null })
+                                NovaMenuDivider()
+                                DropdownMenuItem(text = { Text(stringResource(R.string.browser_copy_link)) }, onClick = {
                                     menu = false
                                     context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("URL", state.url ?: state.address))
                                 })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.browser_share)) },
-                                    leadingIcon = { Icon(Icons.Outlined.Share, null, tint = MaterialTheme.colorScheme.primary) }, onClick = {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.browser_share)) }, onClick = {
                                     menu = false
                                     context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                                         type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, state.url ?: state.address)
                                     }, null))
                                 })
-                                DropdownMenuItem(text = { Text(stringResource(if (desktop) R.string.browser_mobile else R.string.browser_desktop)) },
-                                    leadingIcon = { Icon(if (desktop) Icons.Outlined.Smartphone else Icons.Outlined.DesktopWindows, null, tint = MaterialTheme.colorScheme.primary) }, onClick = {
+                                NovaMenuDivider()
+                                DropdownMenuItem(text = { Text(stringResource(if (desktop) R.string.browser_mobile else R.string.browser_desktop)) }, onClick = {
                                     menu = false; desktop = !desktop
                                     webView?.apply {
                                         settings.userAgentString = if (desktop) WebSettings.getDefaultUserAgent(context).replace("Android", "X11; Linux x86_64").replace("Mobile", "") else WebSettings.getDefaultUserAgent(context)
                                         reload()
                                     }
                                 })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.browser_close_tab)) },
-                                    leadingIcon = { Icon(Icons.Outlined.Close, null, tint = MaterialTheme.colorScheme.primary) }, onClick = { menu = false; closeTab(tab) })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.browser_close_tab), color = MaterialTheme.colorScheme.error) },
+                                    onClick = { menu = false; closeTab(tab) })
                                 DropdownMenuItem(
                                     text = { Text(stringResource(if (appNavigationVisible) R.string.browser_hide_app_navigation else R.string.browser_show_app_navigation)) },
-                                    leadingIcon = { Icon(if (appNavigationVisible) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, null, tint = MaterialTheme.colorScheme.primary) },
                                     onClick = { menu = false; onToggleAppNavigation() },
                                 )
                             }

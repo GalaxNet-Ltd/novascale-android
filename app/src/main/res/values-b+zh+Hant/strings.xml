@@ -44,8 +44,6 @@
     <string name="section_actions">操作</string>
     <string name="section_settings">設定</string>
     <string name="section_terminal">終端</string>
-    <string name="section_files">檔案</string>
-    <string name="section_about">關於</string>
     <string name="section_legal">法律資訊</string>
     <string name="section_open_source">開源資訊</string>
     <string name="section_build_information">建置資訊</string>
@@ -167,11 +165,7 @@
     <string name="keep_sessions_background">在背景保留工作階段</string>
     <string name="keep_sessions_background_description">提高 SSH 和 Herdr 使用中連線的優先順序。若 Android 停止應用程式，需重新連線。</string>
     <string name="file_previews">檔案預覽</string>
-    <string name="preview_summary">%1$s 限制 · %2$s</string>
-    <string name="tap_opens_preview">輕觸開啟預覽</string>
-    <string name="preview_from_file_actions">從檔案操作中預覽</string>
     <string name="open_source">關於與法律資訊</string>
-    <string name="open_source_description">隱私、條款、許可證和原始碼</string>
     <string name="section_file_actions">檔案操作</string>
     <string name="tap_to_preview">輕觸預覽</string>
     <string name="tap_to_preview_description">輕觸檔案即可在「預覽」中開啟。仍可從檔案操作選單中選擇編輯。</string>
@@ -181,7 +175,6 @@
     <string name="preview_unlimited_warning">可能會使用大量儲存空間和流量</string>
 
     <string name="screen_terminal_host">終端 · %1$s</string>
-    <string name="screen_terminal_settings">終端設定</string>
     <string name="close_terminal_title">關閉終端工作階段？</string>
     <string name="close_terminal_multiple_description">這會中斷全部 %1$d 個即時終端分頁。請改用分離以讓它們保持執行。</string>
     <string name="close_terminal_single_description">這會中斷目前的 Shell。請改用分離以讓它保持執行。</string>
@@ -388,16 +381,11 @@
     <string name="notification_terminals_title">NovaScale 終端</string>
     <string name="notification_close_all">全部關閉</string>
 
-    <string name="source_title">NovaScale Android 版</string>
     <string name="privacy_policy">隱私權政策</string>
-    <string name="privacy_policy_description">NovaScale 如何處理應用程式和裝置資料</string>
     <string name="terms_of_service">服務條款</string>
-    <string name="terms_of_service_description">使用 NovaScale 的條款</string>
     <string name="source_code">對應原始碼</string>
     <string name="application_license">應用程式許可證</string>
-    <string name="application_license_description">Apache 授權條款 2.0</string>
     <string name="third_party_notices">第三方聲明</string>
-    <string name="third_party_notices_description">元件、原始碼版本、許可證和署名</string>
     <string name="legal_link_unavailable">沒有可用於開啟此安全網頁連結的應用程式。</string>
     <string name="legal_document_load_failed">無法載入應用程式內含的法律文件。</string>
     <string name="source_license">依據 Apache 授權條款 2.0 授權。</string>

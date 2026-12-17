@@ -20,6 +20,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.herdr.*
+import cc.galaxnet.novascale.remote.SshSecurity
 import cc.galaxnet.novascale.terminalfeature.TerminalThemeCatalog
 import cc.galaxnet.novascale.terminalfeature.chromeColors
 import cc.galaxnet.novascale.ui.NovaScaleTheme
@@ -48,6 +49,10 @@ internal object HerdrControlUiChecks {
             while (node != null && !node.isClickable) node = node.parent
             check(node?.isEnabled == true && node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             test.waitForIdleSync(); Thread.sleep(200)
+        }
+        fun actionBounds(name: String): Rect {
+            val target = generateSequence(waitFor(name)) { it.parent }.first { it.isClickable }
+            return Rect().also(target::getBoundsInScreen)
         }
         fun enter(text: String) {
             check(find { it.isEditable }?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
@@ -86,7 +91,8 @@ internal object HerdrControlUiChecks {
                 Column(Modifier.safeDrawingPadding()) { Box(Modifier.onGloballyPositioned { controlsHeight.set(it.size.height) }) {
                     HerdrNativeControls(state.value, busy.value, "Fixture host", "daily", colors,
                     onAction = { action, boot -> check(boot == "fixture"); sent.set(action) },
-                    onDetach = {}, onKeyboard = {}, onClose = {}, onReconnect = {}) }
+                    onDetach = {}, onKeyboard = {}, onClose = {}, onReconnect = {}, onFind = {},
+                    security = SshSecurity(sessionId = 1, kex = "mlkem768x25519-sha256")) }
                     Box(Modifier.fillMaxSize().onGloballyPositioned { terminalTop.set(it.positionInWindow().y.toInt()) }) {
                         if (keyboardField.value) OutlinedTextField("", {}, label = { Text("Fixture keyboard") })
                     }
@@ -113,17 +119,28 @@ internal object HerdrControlUiChecks {
         screenshot("native-herdr-controls.png")
         click("Review")
         check(sent.get() == HerdrAction("tab.focus", "second"))
-        click(text(R.string.herdr_actions)); click(text(R.string.herdr_agents))
+        click(text(R.string.herdr_actions))
+        test.uiAutomation.waitForIdle(240, 5_000)
+        val heading = waitFor("Fixture host · daily")
+        check(heading.isHeading && !heading.isClickable)
+        waitFor(text(R.string.ssh_security_pqc))
+        val labels = listOf(R.string.terminal_find_screen, R.string.ssh_security_title, R.string.herdr_agents)
+            .map { Rect().also(waitFor(text(it))::getBoundsInScreen) }
+        check(labels.zipWithNext().all { (a, b) -> a.bottom <= b.top && a.left == b.left }) {
+            "Find, security and navigation labels must start in one column: $labels"
+        }
+        val security = actionBounds(text(R.string.ssh_security_title))
+        val agents = actionBounds(text(R.string.herdr_agents))
+        check(agents.top > security.bottom) { "Expected a group break before Agents" }
+        check(terminalTop.get() == beforeAction) { "Opening the menu resized the terminal" }
+        screenshot("native-herdr-menu.png")
+        click(text(R.string.herdr_agents))
         waitFor("Deployment review"); waitFor(text(R.string.herdr_agent_working) + " · Shell")
         waitFor("$attention · Hidden tab")
         screenshot("native-herdr-agents.png")
         click("Deployment review")
         check(sent.get() == HerdrAction("pane.focus", "agent-b"))
         click(text(R.string.herdr_workspaces))
-        fun actionBounds(name: String): Rect {
-            val target = generateSequence(waitFor(name)) { it.parent }.first { it.isClickable }
-            return Rect().also(target::getBoundsInScreen)
-        }
         waitFor("Operations")
         test.uiAutomation.waitForIdle(240, 5_000)
         val lastRow = actionBounds("Operations")

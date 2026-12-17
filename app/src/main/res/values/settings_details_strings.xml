@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_network">Network</string>
+    <string name="settings_ssh_sessions">SSH &amp; sessions</string>
+    <string name="settings_app">App</string>
+    <string name="settings_ssh">SSH</string>
+    <string name="settings_behavior">Behavior</string>
+    <string name="settings_sessions">Sessions</string>
+    <string name="settings_notifications">Notifications</string>
     <string name="tailnet_details">Tailnet details</string>
     <string name="detail_status">Connection status</string>
     <string name="detail_node_name">This device</string>

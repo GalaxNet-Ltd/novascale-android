@@ -27,7 +27,6 @@
     <string name="proxy_notifications">Local proxy</string>
     <string name="proxy_port_fallback_title">Proxy port unavailable</string>
     <string name="proxy_port_fallback">Port %1$d is unavailable. Using %2$s instead.</string>
-    <string name="proxy_settings_summary">Connection details, authentication, and preferred port</string>
     <string name="browser_go">Go</string>
     <string name="browser_proxy_required">Connect the tailnet and enable Local Proxy in Settings to browse.</string>
     <string name="action_stop">Stop</string>

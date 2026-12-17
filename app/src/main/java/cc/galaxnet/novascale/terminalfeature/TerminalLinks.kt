@@ -117,11 +117,11 @@ internal fun terminalLinks(
                     color = NovaTheme.colors.textSecondary)
                 when (target.kind) {
                     Kind.WEB -> {
-                        NovaSheetButton(stringResource(R.string.terminal_link_external), Icons.AutoMirrored.Outlined.OpenInNew,
-                            { open(current) }, Modifier.fillMaxWidth(), style = NovaSheetButtonStyle.Tonal)
+                        NovaSheetButton(stringResource(R.string.terminal_link_external), { open(current) },
+                            Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Outlined.OpenInNew, style = NovaSheetButtonStyle.Tonal)
                         options.openBrowser?.let { browser ->
                             val address = remember(target) { target.browserAddress() }
-                            NovaSheetButton(stringResource(R.string.terminal_link_browser), Icons.Outlined.Language,
+                            NovaSheetButton(stringResource(R.string.terminal_link_browser),
                                 onClick = {
                                     if (address != null) {
                                         menu = null
@@ -132,35 +132,37 @@ internal fun terminalLinks(
                             if (address == null) LinkNote(stringResource(R.string.terminal_link_browser_local))
                         }
                     }
-                    Kind.MAIL -> NovaSheetButton(stringResource(R.string.terminal_link_mail), Icons.Outlined.Email,
-                        { open(current) }, Modifier.fillMaxWidth(), style = NovaSheetButtonStyle.Primary)
+                    Kind.MAIL -> NovaSheetButton(stringResource(R.string.terminal_link_mail), { open(current) },
+                        Modifier.fillMaxWidth(), icon = Icons.Outlined.Email, style = NovaSheetButtonStyle.Primary)
                     Kind.FILE -> {
                         if (current.sftp != null) {
                             if (current.sftp.needsConfirmation) {
                                 LinkNote(stringResource(R.string.terminal_link_confirm_host, current.sftp.address))
                             }
-                            NovaSheetButton(stringResource(R.string.terminal_link_sftp), Icons.Outlined.FolderOpen,
-                                { open(current) }, Modifier.fillMaxWidth(), style = NovaSheetButtonStyle.Primary)
+                            NovaSheetButton(stringResource(R.string.terminal_link_sftp), { open(current) },
+                                Modifier.fillMaxWidth(), icon = Icons.Outlined.FolderOpen, style = NovaSheetButtonStyle.Primary)
                         } else LinkNote(stringResource(R.string.terminal_link_wrong_host))
                     }
                     Kind.COPY_ONLY -> Unit
                 }
                 current.click?.let { click ->
-                    NovaSheetButton(stringResource(R.string.terminal_link_click), Icons.Outlined.TouchApp,
-                        { click(); close() }, Modifier.fillMaxWidth())
+                    NovaSheetButton(stringResource(R.string.terminal_link_click), { click(); close() },
+                        Modifier.fillMaxWidth(), icon = Icons.Outlined.TouchApp)
                 }
             }
             NovaSheetActions(Modifier.height(IntrinsicSize.Max)) {
                 val action = Modifier.weight(1f).fillMaxHeight()
                 if (target.kind == Kind.FILE) {
-                    NovaSheetButton(stringResource(R.string.copy_path), Icons.Outlined.ContentCopy,
-                        { copy(requireNotNull(target.path)) }, action)
+                    NovaSheetButton(stringResource(R.string.copy_path),
+                        onClick = { copy(requireNotNull(target.path)) }, modifier = action)
                 }
-                NovaSheetButton(stringResource(R.string.browser_copy_link), Icons.Outlined.Link,
-                    { copy(target.raw) }, action,
-                    style = if (target.kind == Kind.COPY_ONLY) NovaSheetButtonStyle.Primary else NovaSheetButtonStyle.Neutral)
+                val copyOnly = target.kind == Kind.COPY_ONLY
+                NovaSheetButton(stringResource(R.string.browser_copy_link),
+                    icon = if (copyOnly) Icons.Outlined.Link else null,
+                    onClick = { copy(target.raw) }, modifier = action,
+                    style = if (copyOnly) NovaSheetButtonStyle.Primary else NovaSheetButtonStyle.Neutral)
                 if (target.kind == Kind.WEB || target.kind == Kind.MAIL) {
-                    NovaSheetButton(stringResource(R.string.browser_share), Icons.Outlined.Share, onClick = {
+                    NovaSheetButton(stringResource(R.string.browser_share), onClick = {
                         menu = null
                         launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                             .putExtra(Intent.EXTRA_TEXT, target.raw), null))

@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_network">网络</string>
+    <string name="settings_ssh_sessions">SSH 与会话</string>
+    <string name="settings_app">应用</string>
+    <string name="settings_ssh">SSH</string>
+    <string name="settings_behavior">终端行为</string>
+    <string name="settings_sessions">会话</string>
+    <string name="settings_notifications">通知</string>
     <string name="tailnet_details">Tailnet 详情</string>
     <string name="detail_status">连接状态</string>
     <string name="detail_node_name">本机名称</string>

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ssh_keys_title">SSH Keys</string>
-    <string name="ssh_keys_summary">Generate and import keys for this device</string>
     <string name="ssh_key_generate">Generate</string>
     <string name="ssh_key_import">Import</string>
     <string name="ssh_key_empty">No SSH keys yet</string>

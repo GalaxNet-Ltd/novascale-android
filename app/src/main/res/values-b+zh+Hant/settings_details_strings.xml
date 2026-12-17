@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_network">網路</string>
+    <string name="settings_ssh_sessions">SSH 與工作階段</string>
+    <string name="settings_app">應用程式</string>
+    <string name="settings_ssh">SSH</string>
+    <string name="settings_behavior">終端行為</string>
+    <string name="settings_sessions">工作階段</string>
+    <string name="settings_notifications">通知</string>
     <string name="tailnet_details">Tailnet 詳情</string>
     <string name="detail_status">連線狀態</string>
     <string name="detail_node_name">本機名稱</string>

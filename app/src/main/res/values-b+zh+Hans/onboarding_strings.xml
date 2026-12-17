@@ -25,7 +25,6 @@
     <string name="tailnet_checking_session">正在恢复连接并检查登录状态…</string>
     <string name="section_apple_version">Apple 版 NovaScale</string>
     <string name="apple_version_link">在 App Store 查看</string>
-    <string name="apple_version_description">探索适用于 Apple 设备的 NovaScale。</string>
     <string name="onboard_herdr_title">继续你的 Herdr 会话</string>
     <string name="onboard_herdr_body">从主机操作卡片打开 Herdr 并连接正在运行的会话。切换标签、工作区和智能体，再从“会话”返回继续操作。</string>
 </resources>

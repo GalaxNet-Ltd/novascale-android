@@ -67,15 +67,14 @@ internal fun LanguageSettings(preferences: AppPreferences) {
     LocalConfiguration.current
     val current = if (Build.VERSION.SDK_INT >= 33) context.getSystemService(LocaleManager::class.java).applicationLocales.toLanguageTags() else legacy
     val choices = listOf("" to stringResource(R.string.language_system), "en" to "English", "zh-Hans" to "简体中文", "zh-Hant" to "繁體中文")
-    cc.galaxnet.novascale.ui.NovaGroupedCard(modifier = Modifier.fillMaxWidth()) {
-        NovaActionRow(
-            title = stringResource(R.string.app_language),
-            description = choices.firstOrNull { it.first == current }?.second ?: current,
-            icon = NovaIcons.Language,
-            iconColor = NovaTheme.colors.primary,
-            modifier = Modifier.clickable { show = true },
-        )
-    }
+    NovaActionRow(
+        title = stringResource(R.string.app_language),
+        description = choices.firstOrNull { it.first == current }?.second ?: current,
+        icon = NovaIcons.Language,
+        iconColor = NovaTheme.colors.primary,
+        modifier = Modifier.clickable { show = true },
+        titleMaxLines = Int.MAX_VALUE, descriptionMaxLines = Int.MAX_VALUE,
+    )
     if (show) AlertDialog(onDismissRequest = { show = false }, title = { Text(stringResource(R.string.app_language)) }, text = {
         Column(Modifier.selectableGroup()) {
             choices.forEach { (tag, label) ->

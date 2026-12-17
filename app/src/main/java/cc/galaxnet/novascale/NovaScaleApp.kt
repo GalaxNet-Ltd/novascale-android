@@ -9,6 +9,8 @@ package cc.galaxnet.novascale
 import cc.galaxnet.novascale.ui.NovaPrimaryButton
 
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.EnhancedEncryption
@@ -89,6 +91,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.runtime.SideEffect
@@ -241,10 +244,18 @@ internal sealed interface AppDestination : AppRoute {
     data class Herdr(val peer: TailnetPeer, val controllerKey: String, val core: Boolean = false) : AppDestination
     data object SshKeys : AppDestination
     data object TerminalSettings : AppDestination
+    data object TerminalAppearance : AppDestination
+    data object BackgroundSettings : AppDestination
     data object ProxySettings : AppDestination
     data object FilePreviewSettings : AppDestination
     data object Source : AppDestination
     data class LegalDocument(val document: PackagedLegalDocument) : AppDestination
+}
+
+internal fun AppDestination?.settingsParent(): AppDestination? = when (this) {
+    AppDestination.TerminalAppearance -> AppDestination.TerminalSettings
+    AppDestination.Versions, is AppDestination.LegalDocument -> AppDestination.Source
+    else -> null
 }
 
 internal data class HerdrAttachment(val controller: HerdrController, val destination: AppDestination, val hostName: String)
@@ -443,6 +454,8 @@ internal fun NovaScaleApp(
         factory = remember(preferences) { FilePreviewSettingsViewModel.Factory(preferences) },
     )
     val navigationState by navigation.uiState.collectAsStateWithLifecycle()
+    // Preserve scroll position and keyboard return targets on the three Settings lists.
+    val settingsLists = rememberSaveableStateHolder()
     val tailnetUiState by tailnetViewModel.uiState.collectAsStateWithLifecycle()
     val terminalSettingsState by terminalSettingsViewModel.uiState.collectAsStateWithLifecycle()
     val filePreviewSettings by filePreviewSettingsViewModel.settings.collectAsStateWithLifecycle()
@@ -538,8 +551,7 @@ internal fun NovaScaleApp(
             AppDestination.TailnetDetails -> AppDestination.Tailnets
             AppDestination.Tailnets -> null
             AppDestination.Login -> if (section == AppSection.SETTINGS) AppDestination.TailnetDetails else null
-            is AppDestination.LegalDocument -> AppDestination.Source
-            else -> null
+            else -> current.settingsParent()
         })
     }
 
@@ -719,6 +731,7 @@ internal fun NovaScaleApp(
                     subtitle = if (section == AppSection.HOME && destination == null && (homeSessionsSelected || groupFilter == GROUP_FILTER_ALL)) profilesState.active?.name else null,
                     compact = section == AppSection.HOME && destination == null && !homeSessionsSelected && groupFilter != GROUP_FILTER_ALL,
                     showBack = destination != null,
+                    titleMaxLines = if (section == AppSection.SETTINGS) 2 else 1,
                     onBack = ::goBack,
                     leading = {
                         if (section == AppSection.HOME && destination == null && !homeSessionsSelected) {
@@ -832,26 +845,15 @@ internal fun NovaScaleApp(
                         pinStorageError = pinStorageError,
                     )
                     AppSection.BROWSER -> Unit
-                    AppSection.SETTINGS -> SettingsScreen(
-                        tailnetState = tailnetState,
-                        preferences = preferences,
-                        terminalAppearance = stringResource(
-                            R.string.appearance_preview_summary,
-                            terminalSettingsState.selectedTheme.localizedDisplayName(),
-                            terminalSettingsState.settings.font.localizedDisplayName(),
-                            terminalSettingsState.settings.cursorShape.localizedDisplayName(),
-                        ),
-                        onTailnetDetails = { navigation.open(AppDestination.Tailnets) },
-                        onVersions = { navigation.open(AppDestination.Versions) },
-                        onReplayOnboarding = { replayOnboarding = true },
-                        onSshKeys = { navigation.open(AppDestination.SshKeys) },
-                        onTerminalSettings = { navigation.open(AppDestination.TerminalSettings) },
-                        filePreviewSettings = filePreviewSettings,
-                        onFilePreviewSettings = { navigation.open(AppDestination.FilePreviewSettings) },
-                        onProxySettings = { navigation.open(AppDestination.ProxySettings) },
-                        onSource = { navigation.open(AppDestination.Source) },
-                        onPro = { billing.manager.show() },
-                    )
+                    AppSection.SETTINGS -> settingsLists.SaveableStateProvider("settings") {
+                        SettingsScreen(
+                            preferences = preferences,
+                            entitlement = proState,
+                            onOpen = { navigation.open(it) },
+                            onReplayOnboarding = { replayOnboarding = true },
+                            onPro = { billing.manager.show() },
+                        )
+                    }
                 }
                 AppDestination.TailnetDetails -> TailnetDetailsScreen(
                     state = tailnetState,
@@ -1050,7 +1052,20 @@ internal fun NovaScaleApp(
                     onEditSshSettings = { navigation.open(SshEditor.Tailnet(current.peer)) },
                 ) }
                 AppDestination.SshKeys -> SshKeysScreen()
-                AppDestination.TerminalSettings -> TerminalSettingsScreen(
+                AppDestination.TerminalSettings -> settingsLists.SaveableStateProvider("terminal") {
+                    TerminalPreferencesScreen(
+                        preferences = preferences,
+                        appearance = stringResource(
+                            R.string.appearance_preview_summary,
+                            terminalSettingsState.selectedTheme.localizedDisplayName(),
+                            terminalSettingsState.settings.font.localizedDisplayName(),
+                            terminalSettingsState.settings.cursorShape.localizedDisplayName(),
+                        ),
+                        onAppearance = { navigation.open(AppDestination.TerminalAppearance) },
+                    )
+                }
+                AppDestination.BackgroundSettings -> SettingsColumn { BackgroundSettings(preferences) }
+                AppDestination.TerminalAppearance -> TerminalSettingsScreen(
                     state = terminalSettingsState,
                     onTheme = terminalSettingsViewModel::selectTheme,
                     onFont = terminalSettingsViewModel::selectFont,
@@ -1066,9 +1081,12 @@ internal fun NovaScaleApp(
                     onTapToPreview = filePreviewSettingsViewModel::setTapToPreview,
                     onSizeLimit = filePreviewSettingsViewModel::setSizeLimit,
                 )
-                AppDestination.Source -> SourceScreen(
-                    onDocument = { navigation.open(AppDestination.LegalDocument(it)) },
-                )
+                AppDestination.Source -> settingsLists.SaveableStateProvider("about") {
+                    SourceScreen(
+                        onVersions = { navigation.open(AppDestination.Versions) },
+                        onDocument = { navigation.open(AppDestination.LegalDocument(it)) },
+                    )
+                }
                 is AppDestination.LegalDocument -> LegalDocumentScreen(current.document)
             }
         }
@@ -1095,6 +1113,7 @@ internal fun NovaScaleTopBar(
     title: String, showBack: Boolean, onBack: () -> Unit,
     subtitle: String? = null,
     compact: Boolean = false,
+    titleMaxLines: Int = 1,
     leading: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -1120,7 +1139,7 @@ internal fun NovaScaleTopBar(
             } else leading()
             Column(Modifier.weight(1f).padding(horizontal = NovaSpacing.sm, vertical = 4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleLarge, color = NovaTheme.colors.textPrimary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis)
                 subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = NovaTheme.colors.textSecondary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
@@ -2338,118 +2357,6 @@ internal fun TailnetLoginScreen(
 }
 
 @Composable
-private fun SettingsScreen(
-    tailnetState: TailnetState,
-    preferences: AppPreferences,
-    terminalAppearance: String,
-    filePreviewSettings: FilePreviewSettings,
-    onTailnetDetails: () -> Unit,
-    onVersions: () -> Unit,
-    onReplayOnboarding: () -> Unit,
-    onSshKeys: () -> Unit,
-    onTerminalSettings: () -> Unit,
-    onFilePreviewSettings: () -> Unit,
-    onProxySettings: () -> Unit,
-    onSource: () -> Unit,
-    onPro: () -> Unit,
-) {
-    var appleLinkFailed by remember { mutableStateOf(false) }
-    var showGestureGuide by remember { mutableStateOf(false) }
-    if (showGestureGuide) cc.galaxnet.novascale.terminalfeature.TerminalGestureGuide { showGestureGuide = false }
-    val context = LocalContext.current
-    val entitlement by (context.applicationContext as NovaScaleApplication).billing.manager.state.collectAsStateWithLifecycle()
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(NovaSpacing.screenMargin),
-        verticalArrangement = Arrangement.spacedBy(NovaSpacing.md),
-    ) {
-        HostActionCard(
-            stringResource(if (entitlement.communityEdition) R.string.pro_community_title else R.string.pro_title),
-            stringResource(if (entitlement.communityEdition) R.string.pro_community_description else if (entitlement.hasPro) R.string.pro_status_active else R.string.pro_status_free),
-            NovaIcons.Info, onPro, iconColor = NovaTheme.colors.menuSupport,
-        )
-        cc.galaxnet.novascale.billing.DebugProControls((context.applicationContext as NovaScaleApplication).billing.manager,
-            herdrUsage = { (context.applicationContext as NovaScaleApplication).herdrUsage })
-        NovaSectionLabel(stringResource(R.string.section_tailnet))
-        HostActionCard(
-            stringResource(R.string.tailnets_title), stringResource(R.string.tailnets_one_active), NovaIcons.Server, onTailnetDetails, iconColor = NovaTheme.colors.menuGreen,
-        )
-        NovaSectionLabel(stringResource(R.string.proxy_title), Modifier.padding(top = NovaSpacing.sm))
-        HostActionCard(stringResource(R.string.proxy_title), stringResource(R.string.proxy_settings_summary), NovaIcons.Proxy, onProxySettings, iconColor = NovaTheme.colors.statusInfo)
-        NovaSectionLabel(
-            stringResource(R.string.section_terminal),
-            Modifier.padding(top = NovaSpacing.sm),
-        )
-        HostActionCard(
-            stringResource(R.string.ssh_keys_title),
-            stringResource(R.string.ssh_keys_summary),
-            NovaIcons.Ssh,
-            onSshKeys, iconColor = NovaTheme.colors.statusInfo,
-        )
-        SshCompressionSetting(preferences)
-        HostActionCard(
-            stringResource(R.string.terminal_appearance),
-            terminalAppearance,
-            NovaIcons.Appearance,
-            onTerminalSettings, iconColor = NovaTheme.colors.menuAppearance,
-        )
-        HostActionCard(
-            stringResource(R.string.terminal_gestures),
-            stringResource(R.string.terminal_gestures_summary),
-            NovaIcons.Gestures,
-            { showGestureGuide = true },
-        )
-        TerminalIntegrationSettings(preferences)
-        BackgroundSettings(preferences)
-        NovaSectionLabel(
-            stringResource(R.string.section_files),
-            Modifier.padding(top = NovaSpacing.sm),
-        )
-        HostActionCard(
-            stringResource(R.string.file_previews),
-            stringResource(
-                R.string.preview_summary,
-                filePreviewSettings.sizeLimit.localizedLabel(),
-                stringResource(
-                    if (filePreviewSettings.tapToPreview) R.string.tap_opens_preview
-                    else R.string.preview_from_file_actions,
-                ),
-            ),
-            NovaIcons.Files,
-            onFilePreviewSettings, iconColor = NovaTheme.colors.menuFile,
-        )
-        NovaSectionLabel(stringResource(R.string.section_misc), Modifier.padding(top = NovaSpacing.sm))
-        LanguageSettings(preferences)
-        NovaSectionLabel(
-            stringResource(R.string.section_about),
-            Modifier.padding(top = NovaSpacing.sm),
-        )
-        HostActionCard(
-            stringResource(R.string.versions_title), BuildConfig.VERSION_NAME,
-            NovaIcons.Version, onVersions, iconColor = NovaTheme.colors.statusInfo,
-        )
-        HostActionCard(
-            stringResource(R.string.open_source),
-            stringResource(R.string.open_source_description),
-            NovaIcons.Info,
-            onSource, iconColor = NovaTheme.colors.textSecondary,
-        )
-        NovaSectionLabel(stringResource(R.string.section_apple_version), Modifier.padding(top = NovaSpacing.sm))
-        HostActionCard(stringResource(R.string.apple_version_link), stringResource(R.string.apple_version_description),
-            androidx.compose.material.icons.Icons.Outlined.Language,
-            { appleLinkFailed = !context.openReleaseWebPage(APPLE_APP_STORE_URL) })
-        if (appleLinkFailed) Text(stringResource(R.string.legal_link_unavailable), color = MaterialTheme.colorScheme.error)
-        if (BuildConfig.DEBUG) {
-            NovaSectionLabel(stringResource(R.string.section_debug))
-            HostActionCard(stringResource(R.string.debug_replay_onboarding),
-                stringResource(R.string.debug_replay_description), NovaIcons.Info, onReplayOnboarding)
-        }
-    }
-}
-
-@Composable
 private fun FilePreviewSettingsScreen(
     settings: FilePreviewSettings,
     onTapToPreview: (Boolean) -> Unit,
@@ -2598,7 +2505,9 @@ private fun AppDestination?.titleOrNull(): String? = when (this) {
         stringResource(R.string.screen_terminal_host, peer.displayName)
     is AppDestination.Files -> stringResource(R.string.screen_files_host, peer.displayName)
     AppDestination.SshKeys -> stringResource(R.string.ssh_keys_title)
-    AppDestination.TerminalSettings -> stringResource(R.string.screen_terminal_settings)
+    AppDestination.TerminalSettings -> stringResource(R.string.section_terminal)
+    AppDestination.TerminalAppearance -> stringResource(R.string.terminal_appearance)
+    AppDestination.BackgroundSettings -> stringResource(R.string.background_title)
     AppDestination.FilePreviewSettings -> stringResource(R.string.file_previews)
     AppDestination.ProxySettings -> stringResource(R.string.proxy_title)
     AppDestination.Source -> stringResource(R.string.open_source)
@@ -2653,88 +2562,50 @@ internal fun Context.openReleaseWebPage(rawUrl: String): Boolean {
 }
 
 @Composable
+private fun AboutLink(@StringRes title: Int, icon: ImageVector, color: Color, url: String, description: String? = null) {
+    val context = LocalContext.current
+    var failed by remember(url) { mutableStateOf(false) }
+    SettingsExternalLink(title, icon, color, description) { failed = !context.openReleaseWebPage(url) }
+    if (failed) {
+        Text(
+            stringResource(R.string.legal_link_unavailable),
+            modifier = Modifier.padding(horizontal = NovaSpacing.md, vertical = NovaSpacing.sm)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+}
+
+@Composable
 private fun SourceScreen(
+    onVersions: () -> Unit,
     onDocument: (PackagedLegalDocument) -> Unit,
 ) {
-    val context = LocalContext.current
     val nativeCore = remember { runCatching { rustCoreBuildInfo() }.getOrNull() }
     val terminalProbe = remember { runCatching { ghosttyTerminalProbe() }.getOrNull() }
     val sourceUrl = remember { validReleaseWebUrl(BuildConfig.SOURCE_CODE_URL) }
-    var linkFailed by remember { mutableStateOf(false) }
 
-    fun openLink(url: String) {
-        linkFailed = !context.openReleaseWebPage(url)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(NovaSpacing.screenMargin),
-        verticalArrangement = Arrangement.spacedBy(NovaSpacing.md),
-    ) {
-        Text(stringResource(R.string.source_title), style = MaterialTheme.typography.headlineMedium)
-
-        NovaSectionLabel(stringResource(R.string.section_legal))
-        NovaGroupedCard(modifier = Modifier.fillMaxWidth()) {
-            Column {
-                NovaActionRow(
-                    title = stringResource(R.string.privacy_policy),
-                    description = stringResource(R.string.privacy_policy_description),
-                    icon = NovaIcons.Privacy,
-                    iconColor = NovaTheme.colors.menuPrimary,
-                    modifier = Modifier.clickable { openLink(BuildConfig.PRIVACY_POLICY_URL) },
-                )
-                HorizontalDivider(color = NovaTheme.colors.borderSubtle)
-                NovaActionRow(
-                    title = stringResource(R.string.terms_of_service),
-                    description = stringResource(R.string.terms_of_service_description),
-                    icon = NovaIcons.Terms,
-                    iconColor = NovaTheme.colors.menuGreen,
-                    modifier = Modifier.clickable { openLink(BuildConfig.TERMS_OF_SERVICE_URL) },
-                )
+    SettingsColumn {
+        SettingsGroup {
+            SettingsDestinationRow(R.string.versions_title, NovaIcons.Version, NovaTheme.colors.statusInfo,
+                BuildConfig.VERSION_NAME, onVersions)
+        }
+        SettingsGroup(R.string.section_legal) {
+            AboutLink(R.string.privacy_policy, NovaIcons.Privacy, NovaTheme.colors.menuPrimary, BuildConfig.PRIVACY_POLICY_URL)
+            SettingsDivider()
+            AboutLink(R.string.terms_of_service, NovaIcons.Terms, NovaTheme.colors.menuGreen, BuildConfig.TERMS_OF_SERVICE_URL)
+        }
+        SettingsGroup(R.string.section_open_source) {
+            sourceUrl?.let {
+                AboutLink(R.string.source_code, NovaIcons.Source, NovaTheme.colors.menuPrimary, it, description = it)
+                SettingsDivider()
             }
-        }
-        if (linkFailed) {
-            Text(
-                stringResource(R.string.legal_link_unavailable),
-                style = MaterialTheme.typography.bodySmall,
-                color = NovaTheme.colors.statusDisconnected,
-            )
-        }
-
-        NovaSectionLabel(stringResource(R.string.section_open_source))
-        NovaGroupedCard(modifier = Modifier.fillMaxWidth()) {
-            Column {
-                sourceUrl?.let {
-                    NovaActionRow(
-                        title = stringResource(R.string.source_code),
-                        description = it,
-                        icon = NovaIcons.Source,
-                        iconColor = NovaTheme.colors.menuPrimary,
-                        modifier = Modifier.clickable { openLink(it) },
-                    )
-                    HorizontalDivider(color = NovaTheme.colors.borderSubtle)
-                }
-                NovaActionRow(
-                    title = stringResource(R.string.application_license),
-                    description = stringResource(R.string.application_license_description),
-                    icon = NovaIcons.License,
-                    iconColor = NovaTheme.colors.primary,
-                    modifier = Modifier.clickable {
-                        onDocument(PackagedLegalDocument.APPLICATION_LICENSE)
-                    },
-                )
-                HorizontalDivider(color = NovaTheme.colors.borderSubtle)
-                NovaActionRow(
-                    title = stringResource(R.string.third_party_notices),
-                    description = stringResource(R.string.third_party_notices_description),
-                    icon = NovaIcons.Info,
-                    iconColor = NovaTheme.colors.menuGreen,
-                    modifier = Modifier.clickable {
-                        onDocument(PackagedLegalDocument.THIRD_PARTY_NOTICES)
-                    },
-                )
+            SettingsDestinationRow(R.string.application_license, NovaIcons.License, NovaTheme.colors.primary) {
+                onDocument(PackagedLegalDocument.APPLICATION_LICENSE)
+            }
+            SettingsDivider()
+            SettingsDestinationRow(R.string.third_party_notices, NovaIcons.Info, NovaTheme.colors.menuGreen) {
+                onDocument(PackagedLegalDocument.THIRD_PARTY_NOTICES)
             }
         }
         sourceUrl?.let {
@@ -2745,6 +2616,9 @@ private fun SourceScreen(
             )
         }
 
+        SettingsGroup(R.string.section_apple_version) {
+            AboutLink(R.string.apple_version_link, Icons.Outlined.Language, NovaTheme.colors.menuPrimary, APPLE_APP_STORE_URL)
+        }
         NovaSectionLabel(stringResource(R.string.section_build_information))
         NovaGroupedCard(modifier = Modifier.fillMaxWidth()) {
             Column(

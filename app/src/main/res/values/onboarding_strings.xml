@@ -25,7 +25,6 @@
     <string name="tailnet_checking_session">Restoring the connection and checking sign-in status…</string>
     <string name="section_apple_version">NovaScale for Apple</string>
     <string name="apple_version_link">View on the App Store</string>
-    <string name="apple_version_description">Explore NovaScale for your Apple devices.</string>
     <string name="onboard_herdr_title">Pick up your Herdr sessions</string>
     <string name="onboard_herdr_body">Open Herdr from a host’s action card and attach to a running session. Switch between tabs, workspaces, and agents, then return to your session from Sessions.</string>
 </resources>

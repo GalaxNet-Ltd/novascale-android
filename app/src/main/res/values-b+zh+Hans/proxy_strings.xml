@@ -27,7 +27,6 @@
     <string name="proxy_notifications">本地代理</string>
     <string name="proxy_port_fallback_title">代理端口不可用</string>
     <string name="proxy_port_fallback">端口 %1$d 不可用，改用 %2$s。</string>
-    <string name="proxy_settings_summary">连接信息、身份验证和首选端口</string>
     <string name="browser_go">前往</string>
     <string name="browser_proxy_required">连接 Tailnet 并在设置中启用本地代理即可浏览。</string>
     <string name="action_stop">停止</string>

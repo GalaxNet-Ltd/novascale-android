@@ -164,7 +164,7 @@ internal fun DesktopConnectionSheet(
         }
         NovaSheetActions {
             NovaSheetButton(
-                stringResource(R.string.desktop_connect), Icons.Outlined.DesktopWindows,
+                stringResource(R.string.desktop_connect), icon = Icons.Outlined.DesktopWindows,
                 onClick = {
                     finishEditing()
                     number?.let { controller.connect(it, password, useSaved, rememberPassword && password.isNotEmpty()) }

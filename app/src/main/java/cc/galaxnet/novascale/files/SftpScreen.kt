@@ -35,13 +35,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Redo
-import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.automirrored.outlined.WrapText
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
@@ -101,6 +98,7 @@ import cc.galaxnet.novascale.remote.HostKeyConfirmationDialog
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.remote.SshTransport
 import cc.galaxnet.novascale.ui.NovaGroupedCard
+import cc.galaxnet.novascale.ui.NovaMenuDivider
 import cc.galaxnet.novascale.ui.NovaSpacing
 import cc.galaxnet.novascale.ui.NovaTheme
 import cc.galaxnet.novascale.ui.UiText
@@ -471,7 +469,6 @@ private fun SftpBrowser(
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.upload_file)) },
-                        leadingIcon = { Icon(Icons.Outlined.Upload, null) },
                         onClick = {
                             actionsExpanded = false
                             uploadLauncher.launch(arrayOf("*/*"))
@@ -479,7 +476,6 @@ private fun SftpBrowser(
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.new_file)) },
-                        leadingIcon = { Icon(Icons.Outlined.Add, null) },
                         onClick = {
                             actionsExpanded = false
                             createKind = CreateKind.FILE
@@ -487,17 +483,19 @@ private fun SftpBrowser(
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.new_folder)) },
-                        leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) },
                         onClick = {
                             actionsExpanded = false
                             createKind = CreateKind.FOLDER
                         },
                     )
-                    HorizontalDivider()
-                    SshSecurityMenuItem(state.security) {
-                        actionsExpanded = false
-                        showSecurity()
+                    if (state.security != null) {
+                        NovaMenuDivider()
+                        SshSecurityMenuItem(state.security) {
+                            actionsExpanded = false
+                            showSecurity()
+                        }
                     }
+                    NovaMenuDivider()
                     DropdownMenuItem(
                         text = {
                             Text(stringResource(
@@ -505,7 +503,6 @@ private fun SftpBrowser(
                                 else R.string.show_hidden_files,
                             ))
                         },
-                        leadingIcon = { Icon(Icons.Outlined.FilePresent, null) },
                         onClick = {
                             model.setShowHiddenFiles(!state.showHiddenFiles)
                             actionsExpanded = false
@@ -520,7 +517,6 @@ private fun SftpBrowser(
                                 ),
                             )
                         },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Sort, null) },
                         onClick = {
                             actionsExpanded = false
                             sortDialogVisible = true

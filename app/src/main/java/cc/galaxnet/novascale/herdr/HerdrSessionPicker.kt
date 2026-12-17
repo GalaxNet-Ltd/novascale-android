@@ -153,10 +153,10 @@ internal fun HerdrSessionPicker(
         }
         NovaSheetActions(Modifier.height(IntrinsicSize.Max)) {
             val action = Modifier.weight(1f).fillMaxHeight()
-            NovaSheetButton(stringResource(R.string.herdr_session_new), NovaIcons.Add, { creating = true },
-                action, style = NovaSheetButtonStyle.Tonal, enabled = enabled)
-            NovaSheetButton(stringResource(R.string.herdr_connect), NovaIcons.Terminal, { onConnect(selected) },
-                action, style = NovaSheetButtonStyle.Primary, enabled = enabled && isValidHerdrSessionName(selected))
+            NovaSheetButton(stringResource(R.string.herdr_session_new), { creating = true }, action,
+                icon = NovaIcons.Add, style = NovaSheetButtonStyle.Tonal, enabled = enabled)
+            NovaSheetButton(stringResource(R.string.herdr_connect), { onConnect(selected) }, action,
+                icon = NovaIcons.Terminal, style = NovaSheetButtonStyle.Primary, enabled = enabled && isValidHerdrSessionName(selected))
         }
     }
     if (creating && enabled) HerdrEntryDialog(

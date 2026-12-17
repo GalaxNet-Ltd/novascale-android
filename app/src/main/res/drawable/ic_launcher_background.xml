@@ -1,22 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- NovaScale-owned artwork. SPDX-License-Identifier: Apache-2.0 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M0,0H108V108H0Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:startX="16" android:startY="8" android:endX="88" android:endY="104" android:type="linear">
-                <item android:offset="0" android:color="#68D8FF" />
-                <item android:offset="0.48" android:color="#399FF5" />
-                <item android:offset="1" android:color="#426CDD" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M0,0H108V108H0Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="radial" android:centerX="29" android:centerY="18" android:gradientRadius="70"
-                android:startColor="#80D5FAFF" android:endColor="#00BCF7FF" />
-        </aapt:attr>
-    </path>
+    <path android:pathData="M0,0H108V108H0Z" android:fillColor="#4A78EF" />
 </vector>

@@ -1,6 +1,5 @@
 <resources>
     <string name="terminal_gestures">终端手势</string>
-    <string name="terminal_gestures_summary">触控、鼠标、选择和缩放</string>
     <string name="gestures_modes">远程应用请求鼠标报告时自动启用。在 tmux 中使用“set -g mouse on”开启。</string>
     <string name="gestures_tap">轻点：聚焦终端并显示键盘。在支持鼠标的应用中，同时在触点所在单元格发送左键点击。</string>
     <string name="gestures_swipe">上下滑动：向远程应用发送鼠标滚轮事件。关闭鼠标报告时，滚动终端历史。</string>

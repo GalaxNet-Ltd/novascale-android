@@ -33,8 +33,8 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cc.galaxnet.novascale.R
+import cc.galaxnet.novascale.ui.NovaNeutralButton
 import cc.galaxnet.novascale.ui.NovaPrimaryButton
-import cc.galaxnet.novascale.ui.NovaSecondaryButton
 import cc.galaxnet.novascale.ui.NovaSpacing
 
 internal enum class KeyAction { GENERATE, IMPORT, FROM_HOST }
@@ -143,7 +143,10 @@ private fun ImportSource(model: SshKeyEditorViewModel, enabled: Boolean) {
         if (uri != null) model.openDocument(context, uri)
     }
     KeyHint(R.string.ssh_key_import_formats)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(NovaSpacing.sm),
+    ) {
         NovaPrimaryButton(enabled = enabled, onClick = {
             try {
                 picker.launch(arrayOf("*/*"))
@@ -153,9 +156,7 @@ private fun ImportSource(model: SshKeyEditorViewModel, enabled: Boolean) {
                 model.readFailed()
             }
         }) { Text(stringResource(R.string.ssh_key_choose_file)) }
-        NovaSecondaryButton(enabled = enabled, onClick = { model.paste(context) }) {
-            Text(stringResource(R.string.ssh_key_paste))
-        }
+        NovaNeutralButton(stringResource(R.string.ssh_key_paste), onClick = { model.paste(context) }, enabled = enabled)
     }
 }
 

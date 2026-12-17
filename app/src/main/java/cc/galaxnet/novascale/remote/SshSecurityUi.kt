@@ -52,9 +52,9 @@ internal fun SshSecurityIndicator(
 internal fun SshSecurityMenuItem(security: SshSecurity?, onClick: () -> Unit) {
     if (security == null) return
     DropdownMenuItem(
-        leadingIcon = { SshSecurityIndicator(security, size = 22) },
+        trailingIcon = { SshSecurityIndicator(security, size = 22) },
         text = {
-            Column {
+            Column(Modifier.padding(vertical = NovaSpacing.xs)) {
                 Text(stringResource(R.string.ssh_security_title))
                 val subtitle = if (security.exchange == SshExchange.HYBRID) R.string.ssh_security_pqc
                     else security.exchange.summary

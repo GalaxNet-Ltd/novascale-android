@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -73,7 +72,6 @@ internal class TerminalFind {
 internal fun TerminalFindItem(screenOnly: Boolean, enabled: Boolean, onClick: () -> Unit) {
     DropdownMenuItem(
         text = { Text(stringResource(if (screenOnly) R.string.terminal_find_screen else R.string.terminal_find)) },
-        leadingIcon = { Icon(Icons.Outlined.Search, null) },
         enabled = enabled,
         onClick = onClick,
     )

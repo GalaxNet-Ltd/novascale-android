@@ -70,6 +70,7 @@ class ProxyInstrumentation : Instrumentation() {
     private var reviewFixesOnly = false
     private var sftpLinksOnly = false
     private var uiPolishOnly = false
+    private var settingsUiOnly = false
     private var shellSessionsOnly = false
     private var herdrCoreOnly = false
     private var herdrPickersOnly = false
@@ -86,6 +87,7 @@ class ProxyInstrumentation : Instrumentation() {
             alertPermission = arguments.getString("notificationPermission") ?: "current"
         }
         shellSessionsOnly = arguments?.getString("suite") == "ssh-shell"
+        settingsUiOnly = arguments?.getString("suite") == "settings-ui"
         herdrCoreOnly = arguments?.getString("suite") == "herdr-core"
         herdrPickersOnly = arguments?.getString("suite") == "herdr-pickers"
         herdrUploadsOnly = arguments?.getString("suite") == "herdr-uploads"
@@ -93,6 +95,12 @@ class ProxyInstrumentation : Instrumentation() {
     override fun onStart() {
         val result = Bundle()
         try {
+            if (settingsUiOnly) {
+                SettingsUiChecks.run(this)
+                result.putString("stream", "PASS: Settings groups, nested destinations, tab restoration and Back/Up.\n")
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             keySuite?.let { suite ->
                 val output = StringBuilder()
                 when (suite) {

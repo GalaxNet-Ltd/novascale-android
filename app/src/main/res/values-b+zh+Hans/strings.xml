@@ -44,8 +44,6 @@
     <string name="section_actions">操作</string>
     <string name="section_settings">设置</string>
     <string name="section_terminal">终端</string>
-    <string name="section_files">文件</string>
-    <string name="section_about">关于</string>
     <string name="section_legal">法律信息</string>
     <string name="section_open_source">开源信息</string>
     <string name="section_build_information">构建信息</string>
@@ -167,11 +165,7 @@
     <string name="keep_sessions_background">在后台保持会话</string>
     <string name="keep_sessions_background_description">提高 SSH 和 Herdr 活动连接的优先级。若 Android 停止应用，需重新连接。</string>
     <string name="file_previews">文件预览</string>
-    <string name="preview_summary">%1$s 限制 · %2$s</string>
-    <string name="tap_opens_preview">轻触打开预览</string>
-    <string name="preview_from_file_actions">从文件操作中预览</string>
     <string name="open_source">关于与法律信息</string>
-    <string name="open_source_description">隐私、条款、许可证和源代码</string>
     <string name="section_file_actions">文件操作</string>
     <string name="tap_to_preview">轻触预览</string>
     <string name="tap_to_preview_description">轻触文件即可在“预览”中打开。仍可从文件操作菜单中选择编辑。</string>
@@ -181,7 +175,6 @@
     <string name="preview_unlimited_warning">可能会使用大量存储空间和流量</string>
 
     <string name="screen_terminal_host">终端 · %1$s</string>
-    <string name="screen_terminal_settings">终端设置</string>
     <string name="close_terminal_title">关闭终端会话？</string>
     <string name="close_terminal_multiple_description">这将断开全部 %1$d 个实时终端标签页。请改用分离以保持其运行。</string>
     <string name="close_terminal_single_description">这将断开当前 Shell。请改用分离以保持其运行。</string>
@@ -388,16 +381,11 @@
     <string name="notification_terminals_title">NovaScale 终端</string>
     <string name="notification_close_all">全部关闭</string>
 
-    <string name="source_title">NovaScale Android 版</string>
     <string name="privacy_policy">隐私政策</string>
-    <string name="privacy_policy_description">NovaScale 如何处理应用和设备数据</string>
     <string name="terms_of_service">服务条款</string>
-    <string name="terms_of_service_description">使用 NovaScale 的条款</string>
     <string name="source_code">对应源代码</string>
     <string name="application_license">应用许可证</string>
-    <string name="application_license_description">Apache 许可证 2.0</string>
     <string name="third_party_notices">第三方声明</string>
-    <string name="third_party_notices_description">组件、源代码版本、许可证和署名</string>
     <string name="legal_link_unavailable">没有可用于打开此安全网页链接的应用。</string>
     <string name="legal_document_load_failed">无法加载应用中包含的法律文档。</string>
     <string name="source_license">依据 Apache 许可证 2.0 授权。</string>

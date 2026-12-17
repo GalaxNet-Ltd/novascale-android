@@ -104,8 +104,8 @@ buttons for their existing roles.
 
 - Put the actions directly after the list. Give each button `Modifier.weight(1f)`. The row owns the 16 dp margins and the 8 dp gap between actions. The sheet owns the navigation inset.
 - Leave out extra bottom padding on the list. The row and each button contribute 4 dp apiece to the 8 dp visible gap. The inner 4 dp belongs to the click target.
-- Use a localized label and a decorative 18 dp leading icon. Allow labels to wrap. Keep the 40 dp minimum face, 12 dp corners and at least 48 dp of interactive height. Use one click handler for the entire target.
-- Take colors from the sheet theme. Tonal uses the primary container pair. Neutral uses the light surface or dark high container, with a primary icon. Primary uses the primary fill and its contrasting foreground.
+- Center the localized label. Add an 18 dp icon only when it helps distinguish the action, such as Create, Plain shell, Import or opening an external browser. Omit the icon gap for plain text. Allow paired labels to wrap and match both heights. Keep the 40 dp minimum face, 12 dp corners and at least 48 dp of interactive height. Use one click handler for the entire target.
+- Take colors from the sheet theme. Tonal uses the primary container pair. Neutral uses the light surface or dark high container. Its optional icon uses primary. Primary uses the primary fill and its contrasting foreground.
 - At rest use 1 dp of elevation. Pressing removes it and shows a ripple. Keyboard focus adds a ring. Disabled actions have no elevation.
 
 Check both themes, enlarged text, keyboard order and localized labels. Verify
@@ -113,6 +113,25 @@ finger and mouse input at both edges and confirm the gap ignores taps. The
 [SSH picker](app/src/main/java/cc/galaxnet/novascale/terminalfeature/ShellSessionPicker.kt)
 and [its interaction checks](app/src/androidTest/java/cc/galaxnet/novascale/browser/ShellPickerUiChecks.kt)
 show the pattern.
+
+Use `NovaNeutralButton` for Paste key and Copy fingerprint. These standard
+48 dp buttons share the raised surface, focus ring and press feedback. Keep
+Choose file and Copy public key filled. Keep the 40 dp face for compact footers.
+
+### Overflow menus
+
+- Align every label to the same starting edge. Reserve trailing icons for
+  state or context, such as the current selection, SSH exchange or opening a
+  new window. Keep the written exchange summary and accessible toolbar shield.
+- Use `NovaMenuDivider` between groups of related actions. Omit separators for
+  missing groups and short menus with one purpose. Keep long menus scrollable.
+- SSH groups tools above Close session. Herdr groups tools, navigation,
+  uploads and session actions. Retain the TUI host and session as a heading.
+  Keep Close last with an error-colored label and confirmation. Dismissing the
+  menu restores focus without changing the terminal's dimensions.
+- Files groups upload and creation, optional Connection Security and view
+  options. Browser groups page actions, Copy and Share, then view and tab
+  controls. Keep the navigation toggle directly below Close tab.
 
 ### Herdr pickers
 
@@ -194,8 +213,7 @@ complete row usable in landscape with enlarged text.
 - Settings → SSH Keys uses the same Generate and Import sheets. Show recovery
   and passphrase consequences before saving. The details screen offers public
   key and fingerprint copy actions, rename and deletion with affected hosts.
-- Place the global **SSH compression** switch below **SSH Keys** in the
-  Terminal section. Explain that it applies to new connections on every host.
+- Place the global **SSH compression** switch in Settings → Terminal. Explain that it applies to new connections on every host.
 - Passwords, private keys, and passphrases keep the existing Keystore-backed
   encrypted storage boundary.
 - Terminal, Files and Herdr use an accessible shield and **Connection Security**
@@ -332,26 +350,22 @@ native convention.
 - The tab sheet supports creating, selecting and closing tabs. Switching retains the
   live WebView and navigation history; inactive views pause. App navigation is hidden by default while viewing a page; Show/Hide app navigation
   sits below Close tab in the More menu and toggles it without leaving the page.
-  Every More-menu item has a semantic leading icon. The tab switcher is a plain icon, without a
+  The tab switcher is a plain icon, without a
   notification badge; its accessible label and sheet expose the tab count. Switching app sections
   detaches the browser UI but retains its pages, DOM, history and scroll state.
   Backgrounding the app or replacing the proxy destroys views and requires Go
   before loading again. Tab metadata is memory-only; closing the last tab creates
   an uncounted landing-page draft. A fresh browser starts with no open tabs;
   count labels use localized singular/plural forms. Bookmarks/history persistence and downloads remain separate work.
-- Settings places App language below Files under Misc: System default, English, Simplified Chinese,
-  Traditional Chinese. Android 13+ shares the system app-language setting; older
-  versions use DataStore and a localized UI context without restarting sessions.
 
 ### Launcher and launch screen
 
-- Preserve the NovaScale browser-and-terminal mark. Android owns its vector
-  rendition: light sky-blue background, translucent rounded browser pane,
-  raised terminal pane, white/cyan edge highlights and restrained shadows.
-- Use separate 108 dp adaptive foreground/background layers rather than a
-  flattened square PNG. Keep the recognizable mark inside the central safe
-  area; the launcher supplies its preferred mask. API 33+ includes a dedicated
-  monochrome mark for themed icons.
+- Draw the white browser and terminal outlines in one transparent
+  [foreground vector](app/src/main/res/drawable/ic_launcher_foreground.xml).
+  Break the browser outline behind the terminal. Use a solid `#4A78EF`
+  adaptive background without a baked-in mask, gradients or shadows.
+- Keep the strokes inside the central 66 dp circle on the 108 dp grid.
+  API 33+ uses the same foreground for themed icons.
 - The launch screen uses only the transparent foreground on graphite `#0B0F14`,
   with matching system bars. Never display the opaque square launcher background
   here. Android 12+ receives the vector directly so the system can scale/mask it;
@@ -383,33 +397,43 @@ native convention.
 
 ### Settings menu alignment
 
-- Every Settings menu row uses NovaActionRow, including language selection and
-  the background-session switch. Keep the same horizontal padding, fixed icon
-  slot, 20 dp symbol size, and text column across sections. Navigation rows end
-  in a chevron; the background-session row retains its switch.
-- Use semantic icons for proxy routing, touch gestures, background sessions and
-  language. Allow the longer switch title/description to wrap without shifting
-  its leading icon/text alignment. Status summaries and form inputs are distinct
-  from menu rows.
+- Use four groups on the root. Show the one edition row for the installed
+  build, then Network (Tailnets, Local Proxy), SSH & sessions (SSH Keys,
+  Terminal, Background & notifications) and App (File previews, App language,
+  About & legal). Keep switches on child screens. Show debug controls last
+  and only in debug builds.
+- App language offers System default, English, Simplified Chinese and
+  Traditional Chinese. Android 13+ shares the system app-language setting. Older
+  versions use DataStore and a localized UI context without restarting sessions.
+- Use `NovaGroupedCard` and `NovaActionRow` with inset dividers aligned to the
+  text. Keep a fixed leading slot, a 20 dp feature icon and wrapping labels.
+  Show a chevron for in-app destinations, an outward arrow for external
+  links and one accessible switch target for the entire preference row.
+- Terminal groups appearance and gestures, global SSH compression and
+  integration behavior. Background & notifications separates session
+  retention, service status and battery settings from alerts and permission.
+  Opening this screen or enabling retention never requests alert permission.
+- Back and Up return from Terminal appearance to Terminal and from Version
+  or a packaged document to About & legal. Restore the parent list position
+  and keyboard focus. Preserve each tab's destination on tab changes.
 
 ### Tailnet details and versions
 
-- Settings has one Tailnet details menu entry instead of inline status,
-  control-server and logout rows. Details presents live status, local node name,
+- Settings → Tailnets opens profile management. Details presents live status, local node name,
   DNS name, all tailnet addresses and its account. Values wrap and can be copied;
   an absent user profile is explicitly unavailable, never inferred from peers.
 - Control server and logout/connect actions live inside Tailnet details and use
   the shared icon/menu layout. Back from Control server returns to details.
-- About includes Version, showing app version/build from BuildConfig and the
+- About & legal includes Version, showing app version/build from BuildConfig and the
   upstream Tailscale version derived at build time from the pinned Go module.
 
 Home uses Hosts/Sessions inner tabs. Connection details live in the top-right toolbar, using a progress indicator while starting and a semantic status tint with an accessible connection label. Signed-out Hosts provides a login introduction. Live peer counts use “Online: N Nodes”; there is no manual Refresh button.
 
 First-run onboarding uses a soft accent wash, large feature symbols, readable monospace headings, page indicators, and fixed bottom controls. Content scrolls independently on compact screens. Completion is stored in DataStore; authentication remains an explicit action.
 
-Browser address editing places Clear above the field at the right. Clear produces an empty, focused field without changing the loaded page. More-menu and Settings leading symbols use the primary accent for contrast.
+Browser address editing places Clear above the field at the right. Clear produces an empty, focused field without changing the loaded page.
 
-Onboarding icons now use a solid blue 80 dp tile, centered above the heading, with a white 40 dp symbol in both themes. The promotional footer is removed. Debug builds provide a replay action in More.
+Onboarding icons now use a solid blue 80 dp tile, centered above the heading, with a white 40 dp symbol in both themes. The promotional footer is removed. Debug builds provide a replay action in Settings.
 
 Host Web Access uses a bottom sheet with an editable URL, quick ports, and an explicit Open in browser action. The Home tailnet status toolbar button opens a details sheet so dismissing it preserves the current host pane.
 
@@ -419,8 +443,9 @@ Tailnet authentication replaces the setup form with a dedicated waiting view whi
 ## Final UI refinement (2026-11-11)
 
 Primary actions use `NovaPrimaryButton`: the theme’s primary/onPrimary pair,
-12 dp corners, and a minimum 48 dp touch target. Alternatives use
-`NovaSecondaryButton`; delete and session-close confirmations use
+12 dp corners, and a minimum 48 dp touch target. Use `NovaSecondaryButton` for ordinary
+form alternatives and the raised controls above for picker actions. Delete
+and session-close confirmations use
 `NovaDestructiveButton`, with a neutral outlined surface and red text. Never put
 red text on a primary-color fill. Error foregrounds are `#B42329` in light mode
 and `#FF8A8E` in dark mode so labels contrast with neutral cards and dialogs.

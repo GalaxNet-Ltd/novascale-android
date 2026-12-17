@@ -128,12 +128,12 @@ internal fun SshKeySelection(
 
 @Composable
 private fun KeyActions(empty: Boolean, onClick: (KeyAction) -> Unit) {
-    NovaSheetActions {
-        NovaSheetButton(stringResource(R.string.ssh_key_generate), NovaIcons.Add,
-            { onClick(KeyAction.GENERATE) }, Modifier.weight(1f),
-            if (empty) NovaSheetButtonStyle.Primary else NovaSheetButtonStyle.Tonal)
-        NovaSheetButton(stringResource(R.string.ssh_key_import), Icons.Outlined.FileOpen,
-            { onClick(KeyAction.IMPORT) }, Modifier.weight(1f))
+    NovaSheetActions(Modifier.height(IntrinsicSize.Max)) {
+        val action = Modifier.weight(1f).fillMaxHeight()
+        NovaSheetButton(stringResource(R.string.ssh_key_generate), { onClick(KeyAction.GENERATE) }, action,
+            icon = NovaIcons.Add, style = if (empty) NovaSheetButtonStyle.Primary else NovaSheetButtonStyle.Tonal)
+        NovaSheetButton(stringResource(R.string.ssh_key_import), { onClick(KeyAction.IMPORT) }, action,
+            icon = Icons.Outlined.FileOpen)
     }
 }
 
@@ -336,13 +336,15 @@ private fun CopyKeyButton(value: String, @StringRes label: Int) {
             Toast.makeText(context, if (copied) R.string.ssh_key_copied else R.string.ssh_key_copy_error, Toast.LENGTH_SHORT).show()
         }
     }
-    val content: @Composable RowScope.() -> Unit = {
-        Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(NovaSpacing.sm))
-        Text(name)
+    if (label == R.string.ssh_key_copy_public) {
+        NovaPrimaryButton(copy) {
+            Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(NovaSpacing.sm))
+            Text(name)
+        }
+    } else {
+        NovaNeutralButton(name, onClick = copy)
     }
-    if (label == R.string.ssh_key_copy_public) NovaPrimaryButton(copy, content = content)
-    else NovaSecondaryButton(copy, content = content)
 }
 
 @Composable

@@ -17,6 +17,23 @@ import org.junit.Test
 
 class NovaScaleNavigationModelTest {
     @Test
+    fun settingsChildrenReturnToTheirParentAfterSwitchingTabs() {
+        val model = NovaScaleNavigationModel()
+        val parents = listOf(
+            AppDestination.TerminalAppearance to AppDestination.TerminalSettings,
+            AppDestination.Versions to AppDestination.Source,
+        ) + PackagedLegalDocument.entries.map { AppDestination.LegalDocument(it) to AppDestination.Source }
+        for ((child, parent) in parents) {
+            model.open(AppSection.SETTINGS, child)
+            model.selectSection(AppSection.HOME)
+            model.selectSection(AppSection.SETTINGS)
+            assertEquals(parent, model.uiState.value.destination.settingsParent())
+            assertNull(parent.settingsParent())
+        }
+        assertNull(AppDestination.BackgroundSettings.settingsParent())
+    }
+
+    @Test
     fun eachSectionRestoresItsOwnDestination() {
         val model = NovaScaleNavigationModel()
         val peer = testPeer("host")

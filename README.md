@@ -27,6 +27,7 @@ The Android application includes:
   passphrase once. The saved copy works automatically on reconnect. Keep another
   way into your server because generated keys cannot be exported or restored
   after device loss, uninstall or clearing app data.
+- **Settings → Terminal** opens terminal appearance, the gesture guide and integration options. **Settings → About & legal** includes Version, licenses and the Apple app link.
 - **Settings → Terminal → SSH compression** is on by default for all hosts.
   New Terminal, Files and Herdr connections use compression after sign-in if
   the server supports it. Changing the switch leaves open connections alone.
@@ -37,7 +38,7 @@ The Android application includes:
   the SSH exchange independently of your login key and the tailnet handshake.
 - Optional tmux and Herdr TUI session discovery in SSH settings. Each tab can open a plain shell, attach to an existing session or create one. Detaching the remote client returns to a shell in that tab. These SSH options are free.
 - In any SSH tab, tap **Paste** above the keyboard to insert text or a web link. If the Android clipboard contains one readable file or image, NovaScale uploads it through SFTP to a private directory under `/tmp` on the SSH host. Choose **Paste path** to insert the path without pressing Enter or **Copy path** to save it for later. Files can be up to 64 MiB and clipboard images up to 8 MiB. Large images may be scaled down.
-- **Background & notifications** shows the optional service for active SSH and native Herdr sessions, session counts and Android battery settings. Enable terminal alerts separately. After more than 30 seconds away or a network change, NovaScale checks resumable connections and keeps responsive sessions. Android can still suspend networking or stop the app.
+- **Settings → Background & notifications** shows the optional service for active SSH and native Herdr sessions, session counts and Android battery settings. Enable terminal alerts separately. After more than 30 seconds away or a network change, NovaScale checks resumable connections and keeps responsive sessions. Android can still suspend networking or stop the app.
 - **Settings → Terminal → Advanced terminal integration** shows remote titles and command progress by default. Custom SSH tab names take priority. You can turn off either feature separately. Turning off integration keeps host information in alerts and preserves your choices.
 - Tap an underlined OSC 8 link in SSH, Herdr Remote or Herdr Core to inspect its destination. Open web links in your browser or NovaScale Browser, compose email, copy or share. A remote file link can open a directory or preview a file over SFTP on the verified SSH host. Plain URLs stay selectable text.
 - **Find in terminal** searches local SSH and Herdr Core history. Herdr Remote offers **Find on screen** for the current view. Open either from the terminal menu or press **Ctrl+Shift+F**. The arrows jump between matches. Search text stays on the device.

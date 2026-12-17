@@ -1,5 +1,31 @@
 # NovaScale Android MVP Test Guide
 
+## Settings, launcher and action menus
+
+Install the Community debug and androidTest APKs on a disposable AVD and
+set `ANDROID_SERIAL` to its serial. The Settings fixture completes onboarding
+if needed. The key and Herdr fixtures use generated keys and synthetic hosts.
+
+```bash
+runner=cc.galaxnet.novascale.community.debug.test/cc.galaxnet.novascale.browser.ProxyInstrumentation
+for suite in settings-ui ssh-key-ui herdr-controls herdr-uploads herdr-pickers; do
+  adb -s "$ANDROID_SERIAL" shell am instrument -w -e suite "$suite" "$runner"
+done
+```
+
+- Require a PASS for each suite. `settings-ui` exercises the real Settings
+  destinations, nested Back and Up, per-tab restoration and returning to a
+  scrolled row. Repeat with enlarged text and both Chinese locales.
+- Check the installed icon, themed mask on API 33+, and cold starts on
+  both sides of API 31. The white mark should stay centered on graphite
+  through startup with no blue tile, clipping or second splash.
+- Check the overflow menus in SSH, Herdr, Files and Browser. Labels should
+  line up, missing groups should leave no extra dividers, and keyboard
+  dismissal should restore focus. Check the compact buttons at the edges
+  and in the gaps with both touch and mouse input.
+- On Play debug verify the Pro row for Free and Pro. Community has one
+  Community edition row. Confirm that debug controls disappear in release.
+
 ## SSH Keys and Connection Security
 
 Install both community debug APKs on a disposable emulator. Run these checks
@@ -577,7 +603,7 @@ server for each live check before public distribution.
 8. Test **None / Tailscale SSH**, password, and pasted OpenSSH private-key authentication as applicable.
 9. On the first connection, compare the displayed SHA-256 host-key fingerprint with a trusted source before accepting it.
 10. Confirm a shell appears at a readable default size. Test typing, Enter, Backspace, Unicode, pinch sizing, rotation, and resize. Run `seq 1 200`; drag downward in the terminal to reveal older numbered lines, then type one character and confirm the viewport automatically returns to line 200 and the active prompt. Scroll again and drag upward to return manually. Repeat with a mouse or trackpad wheel where available. Scrolling must move Ghostty's retained viewport without printing arrow-key escape input or moving terminal content behind the accessory row.
-11. Open **Settings → Terminal appearance**. Exercise all five built-in palettes, all five font choices, sizes from 8–32 sp, and Application/Block/Beam/Underline cursor choices; the preview must update immediately. Application must honor cursor-shape requests from terminal programs, while each fixed choice must retain its selected rendered shape without making a natively hidden cursor visible. Import a normal `.itermcolors` preset through the document picker (`testdata/terminal/NovaScale-Test.itermcolors` is a non-sensitive fixture) and confirm it becomes selected; malformed, entity-bearing, XInclude-bearing, and larger-than-512-KiB files must be rejected. Restart NovaScale and confirm the selected theme, font, size, and cursor shape persist. Reopen the shell and confirm palette changes reach ANSI output, the title/status area, multi-tab strip, accessory keyboard, and system bars rather than only the preview; light palettes must use dark system icons, dark palettes must use light icons, and pinch sizing must update the Settings value.
+11. Open **Settings → Terminal → Terminal appearance**. Exercise all five built-in palettes, all five font choices, sizes from 8–32 sp, and Application/Block/Beam/Underline cursor choices; the preview must update immediately. Application must honor cursor-shape requests from terminal programs, while each fixed choice must retain its selected rendered shape without making a natively hidden cursor visible. Import a normal `.itermcolors` preset through the document picker (`testdata/terminal/NovaScale-Test.itermcolors` is a non-sensitive fixture) and confirm it becomes selected; malformed, entity-bearing, XInclude-bearing, and larger-than-512-KiB files must be rejected. Restart NovaScale and confirm the selected theme, font, size, and cursor shape persist. Reopen the shell and confirm palette changes reach ANSI output, the title/status area, multi-tab strip, accessory keyboard, and system bars rather than only the preview; light palettes must use dark system icons, dark palettes must use light icons, and pinch sizing must update the Settings value.
 12. Exercise the two accessory rows: **Detach** (arrow leaving a square), **Close**, **Esc**, **Ctl**, **Alt**, **Tab**, navigation, and **Paste**; fixed **Shift** and **Insert newline**, scrolling symbols/F1–F12, and fixed **Hide keyboard** below. On a compact screen, drag the compact navigation icon in each direction and hold to repeat; returning to its center, release, cancellation, backgrounding, and switching tabs must stop repeat. Tap the navigation icon for discrete arrow buttons. At widths of at least 600 dp, separate arrows replace the pad. Confirm Ctrl/Alt/Shift are visibly selected, apply once to an accessory key or IME/hardware input, then clear. Test Shift+Tab and Shift+arrows in Codex and other remote TUIs, including negotiated Kitty keyboard mode. Insert newline is enabled only when the remote program enables bracketed paste; it must insert a line without submitting the prompt. The first row must spread from Detach at the leading edge to Paste at the trailing edge instead of leaving large centered margins; retain horizontal scrolling when the controls do not fit. Symbols scroll independently of Shift, newline, and Hide keyboard.
 13. Review Home, Host Detail, Settings, Terminal connection/loading, Files, and file Preview in light and dark mode. Ordinary icons must use transparent or neutral surfaces instead of a same-hue translucent background; selected bottom navigation must use Primary with no selection pill; filled icon controls must use a contrasting foreground. Host platform tiles remain the only colored icon tiles in ordinary list rows.
 14. Add, switch, and close terminal tabs with **+** and **×**. Android terminal tabs are free in the initial release; the MVP caps a host group at six and uses an independent SSH connection for each tab.
@@ -689,7 +715,7 @@ On 2026-09-22 this passed on API 33 x86_64. The CONNECT fixture proves authentic
 
 ## 6. Source/runtime check
 
-Open **Settings** and tap **Open source**. Confirm it shows the pinned Rust/Russh/Ghostty versions and:
+Open **Settings → About & legal**. Confirm it shows the pinned Rust/Russh/Ghostty versions and:
 
 ```text
 Ghostty VT runtime probe: Ghostty
@@ -838,7 +864,7 @@ Owner acceptance on a live SSH session:
 - Test external left/middle/right buttons, wheel, Shift-local scrolling/selection,
   and 1003 hover with a physical mouse/trackpad. Check 1006 positions beyond
   column 223, wide glyphs, modifiers, and the screen edges.
-- Open Terminal → More → Terminal gestures and Settings → Terminal gestures;
+- Open Terminal → More → Terminal gestures and Settings → Terminal → Terminal gestures;
   verify English, Simplified Chinese, and Traditional Chinese text and TalkBack.
 
 Live tmux/herdr behavior and physical touch/mouse ergonomics still require owner
@@ -990,8 +1016,8 @@ fixture checks exact accumulated distances for rapid wheel bursts and reversals.
 The separate Sessions-reopen operation still restores the bottom with `pane.scroll`. For a scroll change, also run the existing `mouse` and
 `keyboard` instrumentation suites to check shared Canvas behavior for SSH.
 
-Herdr's **Improve Text Contrast** switch is under **Settings → Terminal
-Appearance → Herdr Remote** and defaults on. The live `--ui` fixture reproduces
+Herdr's **Improve Text Contrast** switch is under **Settings → Terminal →
+Terminal appearance → Herdr Remote** and defaults on. The live `--ui` fixture reproduces
 a TUI retaining a dark explicit background while using the default foreground,
 then changes the physical terminal theme. It checks normal text at 4.5:1 and
 faint text at 3:1 using Canvas's actual two-thirds channel dimming, preserves
@@ -1032,7 +1058,7 @@ the live WebView, alongside authentication, tabs and retained foreground page st
 Manually verify the leading filter half-sheet, group expansion and management,
 selected backgrounds, filtered-header height, and restoring All hosts. Filtering
 must not reconnect a tailnet or interrupt an SSH/Herdr session. Review filled
-primary actions, outlined secondary actions, neutral destructive actions with red
+primary actions, raised picker and key actions, outlined form alternatives, neutral destructive actions with red
 text, and feature-colored Settings icons, including
 large fonts, keyboard focus and TalkBack. Typography keeps the chosen terminal
 font/size separate from the interface's tighter monospace spacing.

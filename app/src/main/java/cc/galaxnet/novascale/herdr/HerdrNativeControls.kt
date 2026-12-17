@@ -36,6 +36,7 @@ import cc.galaxnet.novascale.remote.rememberSshSecuritySheet
 import cc.galaxnet.novascale.terminalfeature.TerminalChromeColors
 import cc.galaxnet.novascale.terminalfeature.TerminalFindItem
 import cc.galaxnet.novascale.ui.NovaIcons
+import cc.galaxnet.novascale.ui.NovaMenuDivider
 import cc.galaxnet.novascale.ui.NovaSheetActions
 import cc.galaxnet.novascale.ui.NovaSheetButton
 import cc.galaxnet.novascale.ui.NovaSheetButtonStyle
@@ -51,15 +52,33 @@ internal fun herdrAgentStatusLabel(status: String): Int = when (status) {
 }
 
 @Composable
-private fun HerdrUploadMenuItems(
-    enabled: Boolean, closeMenu: () -> Unit,
-    onUpload: () -> Unit, onUploadClipboardImage: () -> Unit,
+private fun HerdrMenuTools(
+    screenOnly: Boolean, available: Boolean, onFind: (() -> Unit)?,
+    security: SshSecurity?, showSecurity: () -> Unit, closeMenu: () -> Unit,
 ) {
-    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_core_upload)) }, enabled = enabled,
+    if (onFind == null && security == null) return
+    if (onFind != null) TerminalFindItem(screenOnly, available) { closeMenu(); onFind() }
+    SshSecurityMenuItem(security) { closeMenu(); showSecurity() }
+    NovaMenuDivider()
+}
+
+@Composable
+private fun HerdrTransferAndSessionActions(
+    canUpload: Boolean, canReconnect: Boolean, closeMenu: () -> Unit,
+    onUpload: () -> Unit, onUploadClipboardImage: () -> Unit,
+    onReconnect: () -> Unit, onClose: () -> Unit,
+) {
+    NovaMenuDivider()
+    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_core_upload)) }, enabled = canUpload,
         onClick = { closeMenu(); onUpload() })
     // Opening the menu never reads the clipboard. Only this explicit action requests the image.
-    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_upload_clipboard)) }, enabled = enabled,
+    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_upload_clipboard)) }, enabled = canUpload,
         onClick = { closeMenu(); onUploadClipboardImage() })
+    NovaMenuDivider()
+    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_reconnect)) }, enabled = canReconnect,
+        onClick = { closeMenu(); onReconnect() })
+    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_close), color = MaterialTheme.colorScheme.error) },
+        onClick = { closeMenu(); onClose() })
 }
 
 @Composable
@@ -113,16 +132,13 @@ internal fun HerdrCoreBar(
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.herdr_actions)) }
             DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                if (onFind != null) TerminalFindItem(screenOnly = false, enabled = available) { menu = false; onFind() }
-                SshSecurityMenuItem(security) { menu = false; showSecurity() }
+                HerdrMenuTools(screenOnly = false, available, onFind, security, showSecurity) { menu = false }
                 for (section in listOf(CoreSection.TERMINALS, CoreSection.SPACES, CoreSection.MACHINES, CoreSection.PINNED)) {
                     DropdownMenuItem(text = { Text(stringResource(section.title)) }, enabled = available,
                         onClick = { menu = false; onBrowse(section) })
                 }
-                HerdrUploadMenuItems(available && canUpload, { menu = false }, onUpload, onUploadClipboardImage)
-                DropdownMenuItem(text = { Text(stringResource(R.string.herdr_reconnect)) }, enabled = available,
-                    onClick = { menu = false; onReconnect() })
-                DropdownMenuItem(text = { Text(stringResource(R.string.herdr_close)) }, onClick = { menu = false; onClose() })
+                HerdrTransferAndSessionActions(canUpload = available && canUpload, canReconnect = available,
+                    closeMenu = { menu = false }, onUpload, onUploadClipboardImage, onReconnect, onClose)
             }
         }
     }
@@ -185,14 +201,18 @@ internal fun HerdrNativeControls(
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.herdr_actions)) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("$hostName · $sessionName", maxLines = 2, overflow = TextOverflow.Ellipsis) }, enabled = false, onClick = {})
-                    if (onFind != null) TerminalFindItem(screenOnly = true, enabled = available) { menu = false; onFind() }
-                    SshSecurityMenuItem(security) { menu = false; showSecurity() }
+                    Text(
+                        "$hostName · $sessionName",
+                        modifier = Modifier.widthIn(max = 280.dp).padding(MenuDefaults.DropdownMenuItemContentPadding)
+                            .padding(vertical = NovaSpacing.xs).semantics { heading() },
+                        style = MaterialTheme.typography.bodySmall, color = NovaTheme.colors.textSecondary,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    HerdrMenuTools(screenOnly = true, available, onFind, security, showSecurity) { menu = false }
                     DropdownMenuItem(text = { Text(stringResource(R.string.herdr_agents)) }, enabled = !uploading, onClick = { menu = false; agents = true })
                     DropdownMenuItem(text = { Text(stringResource(R.string.herdr_workspaces)) }, enabled = !uploading, onClick = { menu = false; workspaces = true })
-                    HerdrUploadMenuItems(available && canUpload, { menu = false }, onUpload, onUploadClipboardImage)
-                    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_reconnect)) }, enabled = !uploading, onClick = { menu = false; onReconnect() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.herdr_close)) }, onClick = { menu = false; onClose() })
+                    HerdrTransferAndSessionActions(canUpload = available && canUpload, canReconnect = !uploading,
+                        closeMenu = { menu = false }, onUpload, onUploadClipboardImage, onReconnect, onClose)
                 }
             }
         }
@@ -297,7 +317,7 @@ internal fun HerdrNativeControls(
             }
         }
         NovaSheetActions {
-            NovaSheetButton(stringResource(R.string.herdr_workspace_new), NovaIcons.Add, onClick = {
+            NovaSheetButton(stringResource(R.string.herdr_workspace_new), icon = NovaIcons.Add, onClick = {
                 navigation.workspace?.let { action(HerdrAction("workspace.create", it.id)) }
                 workspaces = false
             }, modifier = Modifier.weight(1f), style = NovaSheetButtonStyle.Tonal,

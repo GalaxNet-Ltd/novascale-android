@@ -48,8 +48,6 @@
     <string name="section_actions">Actions</string>
     <string name="section_settings">Settings</string>
     <string name="section_terminal">Terminal</string>
-    <string name="section_files">Files</string>
-    <string name="section_about">About</string>
     <string name="section_legal">Legal</string>
     <string name="section_open_source">Open source</string>
     <string name="section_build_information">Build information</string>
@@ -178,11 +176,7 @@
     <string name="keep_sessions_background">Keep sessions in background</string>
     <string name="keep_sessions_background_description">Prioritize live SSH and Herdr connections. Reconnect if Android stops the app.</string>
     <string name="file_previews">File previews</string>
-    <string name="preview_summary">%1$s limit · %2$s</string>
-    <string name="tap_opens_preview">Tap opens preview</string>
-    <string name="preview_from_file_actions">Preview from file actions</string>
     <string name="open_source">About &amp; legal</string>
-    <string name="open_source_description">Privacy, terms, licenses, and source</string>
     <string name="section_file_actions">File actions</string>
     <string name="tap_to_preview">Tap to preview</string>
     <string name="tap_to_preview_description">Open files in Preview on a single tap. Edit remains available in the file actions menu.</string>
@@ -193,7 +187,6 @@
 
     <!-- Terminal session -->
     <string name="screen_terminal_host">Terminal · %1$s</string>
-    <string name="screen_terminal_settings">Terminal settings</string>
     <string name="close_terminal_title">Close terminal session?</string>
     <string name="close_terminal_multiple_description">This disconnects all %1$d live terminal tabs. Detach instead to keep them running.</string>
     <string name="close_terminal_single_description">This disconnects the live shell. Detach instead to keep it running.</string>
@@ -413,16 +406,11 @@
     <string name="notification_close_all">Close all</string>
 
     <!-- Legal/source -->
-    <string name="source_title">NovaScale for Android</string>
     <string name="privacy_policy">Privacy Policy</string>
-    <string name="privacy_policy_description">How NovaScale handles app and device data</string>
     <string name="terms_of_service">Terms of Service</string>
-    <string name="terms_of_service_description">Terms for using NovaScale</string>
     <string name="source_code">Corresponding source code</string>
     <string name="application_license">Application license</string>
-    <string name="application_license_description">Apache License 2.0</string>
     <string name="third_party_notices">Third-party notices</string>
-    <string name="third_party_notices_description">Components, source pins, licenses, and attribution</string>
     <string name="legal_link_unavailable">No application is available to open this secure web link.</string>
     <string name="legal_document_load_failed">This packaged legal document could not be loaded.</string>
     <string name="source_license">Licensed under Apache License 2.0.</string>

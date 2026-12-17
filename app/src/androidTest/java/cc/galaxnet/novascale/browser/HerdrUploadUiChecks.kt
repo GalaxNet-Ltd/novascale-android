@@ -23,6 +23,7 @@ import androidx.core.content.FileProvider
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.core.TerminalRenderSnapshot
 import cc.galaxnet.novascale.herdr.*
+import cc.galaxnet.novascale.remote.SshSecurity
 import cc.galaxnet.novascale.terminal.NovaTerminalView
 import cc.galaxnet.novascale.terminalfeature.TerminalThemeCatalog
 import cc.galaxnet.novascale.terminalfeature.chromeColors
@@ -71,6 +72,7 @@ internal object HerdrUploadUiChecks {
                             uploading = upload.value.busy, canUpload = capable.value, onUpload = pick,
                             onUploadClipboardImage = fromClipboard, onCancelUpload = cancel,
                             onBrowse = {}, attention = false, onDetach = {}, onKeyboard = {}, onReconnect = {}, onClose = {},
+                            onFind = {}, security = SshSecurity(sessionId = 1, kex = "curve25519-sha256"),
                         ) else HerdrNativeControls(
                             HerdrNavigation(), false, "Fixture", "remote", colors,
                             onAction = { _, _ -> }, onDetach = {}, onKeyboard = {}, onReconnect = {}, onClose = {},
@@ -106,13 +108,23 @@ internal object HerdrUploadUiChecks {
                 onMain { core.value = isCore }
                 val ready = if (isCore) R.string.herdr_core_inbox else R.string.herdr_workspaces
                 ui.action(ready)
-                val height = onMain { terminal.height }
+                val height = onMain { terminal.requestTerminalInput(false); terminal.height }
                 ui.click(R.string.herdr_actions)
                 if (isCore) {
+                    ui.action(R.string.terminal_find)
+                    ui.visible(R.string.ssh_security_classical)
                     ui.action(R.string.herdr_core_upload, enabled = false)
                     ui.action(R.string.herdr_upload_clipboard, enabled = false)
                     onMain { capable.value = true }
+                } else {
+                    // This TUI has neither Find nor connection metadata.
+                    ui.action(R.string.herdr_agents)
                 }
+                test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                ui.action(ready)
+                check(onMain { terminal.height == height && terminal.hasFocus() }) { "Menu dismissal changed the terminal" }
+                checkImageIntact()
+                ui.click(R.string.herdr_actions)
                 ui.click(R.string.herdr_core_upload)
                 ui.visible(R.string.herdr_core_uploading)
                 ui.action(R.string.herdr_core_upload_cancel)

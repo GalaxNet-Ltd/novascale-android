@@ -27,7 +27,6 @@
     <string name="proxy_notifications">本機代理</string>
     <string name="proxy_port_fallback_title">代理連接埠無法使用</string>
     <string name="proxy_port_fallback">連接埠 %1$d 無法使用，改用 %2$s。</string>
-    <string name="proxy_settings_summary">連線資訊、驗證和偏好連接埠</string>
     <string name="browser_go">前往</string>
     <string name="browser_proxy_required">連接 Tailnet 並在設定中啟用本機代理即可瀏覽。</string>
     <string name="action_stop">停止</string>

@@ -44,7 +44,6 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -101,6 +100,7 @@ import cc.galaxnet.novascale.terminalfeature.upload.TerminalUploadReceipt
 import cc.galaxnet.novascale.terminalfeature.upload.terminalClipboardPaste
 import cc.galaxnet.novascale.ui.NovaSpacing
 import cc.galaxnet.novascale.ui.NovaIcons
+import cc.galaxnet.novascale.ui.NovaMenuDivider
 import cc.galaxnet.novascale.ui.NovaTheme
 import cc.galaxnet.novascale.ui.asString
 import cc.galaxnet.novascale.ui.uiText
@@ -820,7 +820,7 @@ private fun TerminalSessionHeader(
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.open_new_window)) },
-                            leadingIcon = {
+                            trailingIcon = {
                                 Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)
                             },
                             onClick = {
@@ -828,20 +828,9 @@ private fun TerminalSessionHeader(
                                 onOpenNewWindow()
                             },
                         )
+                        NovaMenuDivider()
                         DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(R.string.close_session),
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.PowerSettingsNew,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
-                            },
+                            text = { Text(stringResource(R.string.close_session), color = MaterialTheme.colorScheme.error) },
                             onClick = {
                                 menuExpanded = false
                                 onDisconnect()

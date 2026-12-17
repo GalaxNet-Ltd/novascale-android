@@ -3,6 +3,7 @@
 package cc.galaxnet.novascale.browser
 
 import android.app.Instrumentation
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -18,6 +19,7 @@ import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.remote.*
 import cc.galaxnet.novascale.ui.NovaScaleTheme
 import java.util.UUID
+import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 
 /** Use a disposable generated key. Never read the clipboard, save a host or change an existing key. */
@@ -59,7 +61,7 @@ internal class SshKeyUiChecks(private val test: Instrumentation, private val act
             shown(R.string.ssh_key_generate_title)
             edit(label)
             tap(R.string.action_save)
-            shown(R.string.ssh_key_copy_fingerprint)
+            checkTextButton(R.string.ssh_key_copy_fingerprint)
             shown(R.string.ssh_key_copy_public)
             val key = repo.keys.value.single { it.label == label }
             check(key.algorithm == "ecdsa-sha2-nistp384" && key.available)
@@ -104,7 +106,7 @@ internal class SshKeyUiChecks(private val test: Instrumentation, private val act
 
     private fun checkImport(document: SshKeyDocumentFixture) {
         tap(R.string.ssh_key_import)
-        shown(R.string.ssh_key_paste)
+        checkTextButton(R.string.ssh_key_paste)
         tap(R.string.ssh_key_choose_file)
         check(document.launches == 1 && find { it.isEditable } == null)
         tap(R.string.ssh_key_choose_file)
@@ -172,6 +174,21 @@ internal class SshKeyUiChecks(private val test: Instrumentation, private val act
     }
 
     private fun shown(id: Int) = await(activity.getString(id)) { node(activity.getString(id)) != null }
+
+    // Check text centering and the full action target without accessing the clipboard.
+    private fun checkTextButton(id: Int) {
+        val label = activity.getString(id)
+        val minimumHeight = (48 * activity.resources.displayMetrics.density).toInt() - 1
+        await("centered button for $label") {
+            val text = node(label) ?: return@await false
+            val button = generateSequence(text) { it.parent }.firstOrNull {
+                it.refresh() && it.isClickable && it.isEnabled
+            } ?: return@await false
+            val target = Rect().also(button::getBoundsInScreen)
+            val content = Rect().also(text::getBoundsInScreen)
+            target.height() >= minimumHeight && abs(target.centerX() - content.centerX()) <= 2
+        }
+    }
 
     private fun tap(id: Int, scroll: Boolean = false) = tap(activity.getString(id), scroll)
 

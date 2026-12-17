@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ssh_keys_title">SSH 金鑰</string>
-    <string name="ssh_keys_summary">在此裝置上產生和匯入金鑰</string>
     <string name="ssh_key_generate">產生</string>
     <string name="ssh_key_import">匯入</string>
     <string name="ssh_key_empty">尚無 SSH 金鑰</string>

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ssh_keys_title">SSH 密钥</string>
-    <string name="ssh_keys_summary">在本机生成和导入密钥</string>
     <string name="ssh_key_generate">生成</string>
     <string name="ssh_key_import">导入</string>
     <string name="ssh_key_empty">尚无 SSH 密钥</string>

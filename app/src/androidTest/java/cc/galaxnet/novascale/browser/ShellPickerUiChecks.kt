@@ -210,6 +210,9 @@ internal class ShellPickerUiChecks(private val test: Instrumentation, private va
         }
         // The window reports physical pixels, rounded at both edges.
         check(abs(right.left - left.right - 8 * density) <= 2) { "Expected 8 dp between actions" }
+        check(abs(left.width() - right.width()) <= 2 && abs(left.height() - right.height()) <= 2) {
+            "Picker actions should grow together when labels wrap"
+        }
         check(minOf(left.height(), right.height()) >= (48 * density).toInt() - 1) {
             "Both picker actions need at least 48 dp of touch height"
         }

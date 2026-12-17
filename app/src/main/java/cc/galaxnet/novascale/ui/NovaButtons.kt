@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
@@ -67,17 +68,37 @@ internal fun NovaSheetActions(modifier: Modifier = Modifier, content: @Composabl
 @Composable
 internal fun NovaSheetButton(
     label: String,
-    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
     style: NovaSheetButtonStyle = NovaSheetButtonStyle.Neutral,
     enabled: Boolean = true,
+) = RaisedButton(label, icon, onClick, modifier, style, enabled, compact = true)
+
+/** Standard-height alternative beside a primary action in a form or detail view. */
+@Composable
+internal fun NovaNeutralButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) = RaisedButton(label, null, onClick, modifier, NovaSheetButtonStyle.Neutral, enabled, compact = false)
+
+@Composable
+private fun RaisedButton(
+    label: String,
+    icon: ImageVector?,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    style: NovaSheetButtonStyle,
+    enabled: Boolean,
+    compact: Boolean,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     val pressed by interactions.collectIsPressedAsState()
-    val elevation by animateDpAsState(if (enabled && !pressed) 1.dp else 0.dp, label = "Sheet button")
+    val elevation by animateDpAsState(if (enabled && !pressed) 1.dp else 0.dp, label = "Raised button")
     val colors = when (style) {
         NovaSheetButtonStyle.Neutral -> ButtonDefaults.elevatedButtonColors(
             containerColor = if (scheme.surface.luminance() < .5f) scheme.surfaceContainerHigh else scheme.surface,
@@ -96,7 +117,7 @@ internal fun NovaSheetButton(
         modifier = modifier.clickable(
             enabled = enabled, role = Role.Button, onClick = onClick,
             interactionSource = interactions, indication = null,
-        ).minimumInteractiveComponentSize().padding(vertical = NovaSpacing.xs),
+        ).minimumInteractiveComponentSize().padding(vertical = if (compact) NovaSpacing.xs else 0.dp),
         shape = MaterialTheme.shapes.medium,
         color = if (enabled) colors.containerColor else colors.disabledContainerColor,
         contentColor = if (enabled) colors.contentColor else colors.disabledContentColor,
@@ -107,12 +128,16 @@ internal fun NovaSheetButton(
     ) {
         Row(
             Modifier.indication(interactions, ripple())
-                .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = ButtonDefaults.MinHeight)
-                .padding(horizontal = NovaSpacing.rowSpacing, vertical = NovaSpacing.sm),
+                .defaultMinSize(
+                    minWidth = ButtonDefaults.MinWidth,
+                    minHeight = if (compact) ButtonDefaults.MinHeight else NovaSizes.minimumTouchTarget,
+                )
+                .padding(if (compact) PaddingValues(horizontal = NovaSpacing.rowSpacing, vertical = NovaSpacing.sm)
+                    else ButtonDefaults.ContentPadding),
             horizontalArrangement = Arrangement.spacedBy(NovaSpacing.sm, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
+            if (icon != null) Icon(
                 icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize),
                 tint = if (enabled && style == NovaSheetButtonStyle.Neutral) scheme.primary else LocalContentColor.current,
             )

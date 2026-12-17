@@ -39,5 +39,5 @@
     <string name="pro_use_free_tailnet">设为免费 Tailnet</string>
     <string name="pro_use_free_tailnet_description">切换至此网络并将其设为免费 Tailnet。其他网络配置将保留；在额外网络间切换需要 Pro。</string>
     <string name="pro_status_active">Pro 已启用</string>
-    <string name="pro_status_free">免费方案 · 1 个 Tailnet、3 个分组、每天 3 次 Herdr 访问</string>
+    <string name="pro_status_free">免费版</string>
 </resources>

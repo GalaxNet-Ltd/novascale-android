@@ -1,6 +1,5 @@
 <resources>
     <string name="terminal_gestures">終端手勢</string>
-    <string name="terminal_gestures_summary">觸控、滑鼠、選取和縮放</string>
     <string name="gestures_modes">遠端應用程式要求滑鼠回報時自動啟用。在 tmux 中使用「set -g mouse on」開啟。</string>
     <string name="gestures_tap">輕點：聚焦終端並顯示鍵盤。在支援滑鼠的應用程式中，同時於觸點所在字元格傳送左鍵點擊。</string>
     <string name="gestures_swipe">上下滑動：向遠端應用程式傳送滑鼠滾輪事件。關閉滑鼠回報時，捲動終端歷史。</string>
