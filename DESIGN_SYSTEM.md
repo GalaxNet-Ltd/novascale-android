@@ -186,9 +186,22 @@ complete row usable in landscape with enlarged text.
 - Editable fields are Port, Username, and authentication method, followed only
   by fields required for that method.
 - Save is the primary action. When settings were opened as a prerequisite,
-  successful save immediately continues to Terminal or Files.
+  successful save immediately continues to Terminal, Files or Herdr.
+- Key opens the shared SSH Keys picker for both host types. Show the selected
+  label, algorithm and fingerprint. Preserve inline credentials behind **Saved
+  on this host** and offer **Add to SSH Keys**. An unavailable reference must
+  offer a replacement without selecting a different credential automatically.
+- Settings → SSH Keys uses the same Generate and Import sheets. Show recovery
+  and passphrase consequences before saving. The details screen offers public
+  key and fingerprint copy actions, rename and deletion with affected hosts.
+- Place the global **SSH compression** switch below **SSH Keys** in the
+  Terminal section. Explain that it applies to new connections on every host.
 - Passwords, private keys, and passphrases keep the existing Keystore-backed
   encrypted storage boundary.
+- Terminal, Files and Herdr use an accessible shield and **Connection Security**
+  action for an authenticated session. Distinguish hybrid, classical and
+  unconfirmed SSH exchanges in words. Reserve the detailed parameters for
+  the sheet and preserve the terminal canvas and tab layout.
 
 ### Terminal
 

@@ -29,6 +29,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cc.galaxnet.novascale.R
+import cc.galaxnet.novascale.remote.SshSecurity
+import cc.galaxnet.novascale.remote.SshSecurityIndicator
+import cc.galaxnet.novascale.remote.SshSecurityMenuItem
+import cc.galaxnet.novascale.remote.rememberSshSecuritySheet
 import cc.galaxnet.novascale.terminalfeature.TerminalChromeColors
 import cc.galaxnet.novascale.terminalfeature.TerminalFindItem
 import cc.galaxnet.novascale.ui.NovaIcons
@@ -73,7 +77,9 @@ internal fun HerdrCoreBar(
     onDetach: () -> Unit, onKeyboard: () -> Unit, onReconnect: () -> Unit, onClose: () -> Unit,
     onUploadClipboardImage: () -> Unit = {},
     onFind: (() -> Unit)? = null,
+    security: SshSecurity? = null,
 ) {
+    val showSecurity = rememberSshSecuritySheet(security, hostName)
     var menu by remember { mutableStateOf(false) }
     val available = !recovering && !busy && !uploading
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -82,6 +88,10 @@ internal fun HerdrCoreBar(
             .clickable(enabled = available, role = Role.Button) { onBrowse(CoreSection.TERMINALS) },
             verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (security != null) {
+                    SshSecurityIndicator(security, colors.connected, colors.secondary)
+                    Spacer(Modifier.width(4.dp))
+                }
                 Text(terminal, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(Icons.Outlined.ExpandMore, stringResource(R.string.herdr_core_switch), Modifier.size(18.dp))
@@ -104,6 +114,7 @@ internal fun HerdrCoreBar(
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.herdr_actions)) }
             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                 if (onFind != null) TerminalFindItem(screenOnly = false, enabled = available) { menu = false; onFind() }
+                SshSecurityMenuItem(security) { menu = false; showSecurity() }
                 for (section in listOf(CoreSection.TERMINALS, CoreSection.SPACES, CoreSection.MACHINES, CoreSection.PINNED)) {
                     DropdownMenuItem(text = { Text(stringResource(section.title)) }, enabled = available,
                         onClick = { menu = false; onBrowse(section) })
@@ -128,7 +139,9 @@ internal fun HerdrNativeControls(
     uploading: Boolean = false, canUpload: Boolean = false,
     onUpload: () -> Unit = {}, onCancelUpload: () -> Unit = {}, onUploadClipboardImage: () -> Unit = {},
     onFind: (() -> Unit)? = null,
+    security: SshSecurity? = null,
 ) {
+    val showSecurity = rememberSshSecuritySheet(security, hostName)
     var agents by remember { mutableStateOf(false) }
     var workspaces by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -154,6 +167,10 @@ internal fun HerdrNativeControls(
             Column(Modifier.weight(1f).heightIn(min = 48.dp).clickable(enabled = !uploading, role = Role.Button) { agents = true }
                 .semantics { contentDescription = agentDescription }.padding(vertical = 4.dp), verticalArrangement = Arrangement.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (security != null) {
+                        SshSecurityIndicator(security, colors.connected, colors.secondary)
+                        Spacer(Modifier.width(4.dp))
+                    }
                     Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (attention) Icon(Icons.Outlined.ErrorOutline, null, Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.error)
@@ -170,6 +187,7 @@ internal fun HerdrNativeControls(
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("$hostName · $sessionName", maxLines = 2, overflow = TextOverflow.Ellipsis) }, enabled = false, onClick = {})
                     if (onFind != null) TerminalFindItem(screenOnly = true, enabled = available) { menu = false; onFind() }
+                    SshSecurityMenuItem(security) { menu = false; showSecurity() }
                     DropdownMenuItem(text = { Text(stringResource(R.string.herdr_agents)) }, enabled = !uploading, onClick = { menu = false; agents = true })
                     DropdownMenuItem(text = { Text(stringResource(R.string.herdr_workspaces)) }, enabled = !uploading, onClick = { menu = false; workspaces = true })
                     HerdrUploadMenuItems(available && canUpload, { menu = false }, onUpload, onUploadClipboardImage)

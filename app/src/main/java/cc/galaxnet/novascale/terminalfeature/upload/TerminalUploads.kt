@@ -247,7 +247,7 @@ internal class TerminalUploads<T : Any>(
                     withContext(Dispatchers.Main.immediate) { validate() }
                     val route = transfer.route
                     if (route is TerminalUploadRoute.Sftp) {
-                        val path = uploadTerminalSftpFile(route.config, route.tailnet, route.fingerprint, descriptor, name, size) {
+                        val path = uploadTerminalSftpFile(app, route.config, route.tailnet, route.fingerprint, descriptor, name, size) {
                             validate()
                             transfer.sent = true
                         }

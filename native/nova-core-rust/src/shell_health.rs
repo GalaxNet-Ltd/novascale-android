@@ -77,7 +77,7 @@ impl ShellHealth {
             (session, cancel)
         };
         // russh correlates both SSH_REQUEST_SUCCESS and SSH_REQUEST_FAILURE
-        // for keepalive@openssh.com. Either reply proves a round trip. 0.62.2
+        // for keepalive@openssh.com. Either reply proves a round trip. 0.66.2
         // also returns Ok when the reply sender drops, so check closure too.
         let healthy = runtime().ok()?.block_on(async {
             tokio::select! {

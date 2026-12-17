@@ -22,7 +22,9 @@ import cc.galaxnet.novascale.nativecore.NativeSession
 import cc.galaxnet.novascale.remote.HostKeyPrompt
 import cc.galaxnet.novascale.remote.KnownHostStore
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
-import cc.galaxnet.novascale.remote.startRemoteSession
+import cc.galaxnet.novascale.remote.SshSecurity
+import cc.galaxnet.novascale.remote.sshStartError
+import cc.galaxnet.novascale.remote.startSshSession
 import cc.galaxnet.novascale.ui.UiText
 import cc.galaxnet.novascale.ui.asUiText
 import cc.galaxnet.novascale.ui.uiPlural
@@ -113,6 +115,7 @@ internal data class SftpConnectionState(
     val editingText: String = "",
     val editorDirty: Boolean = false,
     val hostKeyPrompt: HostKeyPrompt? = null,
+    val security: SshSecurity? = null,
 ) {
     val displayedEntries: List<SftpEntry>
         get() = filterAndSortSftpEntries(entries, searchText, showHiddenFiles, sortOrder)
@@ -159,8 +162,7 @@ internal class SftpViewModel(
                     mutableState.value = SftpConnectionState(status = uiText(R.string.host_key_changed_warning))
                     return@launch
                 }
-                val start = withContext(Dispatchers.IO) { NativeSession.prepareSftp(config.request(expected)) }
-                val session = startRemoteSession(config, tailnet, start)
+                val session = startSshSession(appContext, config, tailnet, expected) { NativeSession.prepareSftp(it) }
                 // A cancelled or superseded attempt must never publish a live
                 // session after leave, retry, or host-key rejection.
                 if (generation != connectionGeneration || !coroutineContext.isActive) {
@@ -174,8 +176,7 @@ internal class SftpViewModel(
             } catch (error: Exception) {
                 if (generation == connectionGeneration) {
                     mutableState.value = SftpConnectionState(
-                        status = error.message?.asUiText()
-                            ?: uiText(R.string.sftp_status_start_failed),
+                        status = error.sshStartError(R.string.sftp_status_start_failed),
                     )
                 }
             }
@@ -202,7 +203,7 @@ internal class SftpViewModel(
         mutableState.value = mutableState.value.copy(
             hostKeyPrompt = null,
             busy = false,
-            connected = false,
+            connected = false, security = null,
             status = uiText(R.string.host_key_not_trusted),
         )
         CoroutineScope(NonCancellable + Dispatchers.IO).launch { runCatching { old?.close() } }
@@ -552,8 +553,12 @@ internal class SftpViewModel(
         while (viewModelScope.isActive && nativeSession === session) {
             val event = session.pollEvent(750) ?: continue
             when (event.type) {
-                "authenticated" -> update {
-                    it.copy(status = uiText(R.string.sftp_status_authenticated))
+                "authenticated", "ssh_security_changed" -> update {
+                    if (session !== nativeSession) it
+                    else if (event.type == "authenticated") it.copy(
+                        status = uiText(R.string.sftp_status_authenticated),
+                        security = SshSecurity.authenticated(session.id, event.payload),
+                    ) else it.copy(security = it.security?.rekey(session.id, event.payload))
                 }
                 "sftp_ready" -> {
                     update {
@@ -577,7 +582,7 @@ internal class SftpViewModel(
                 "host_key_unknown", "host_key_changed" -> {
                     if (link == null) handleHostKey(event) else {
                         // A file link cannot authorize a host-key change.
-                        update { it.copy(status = uiText(R.string.host_key_changed_warning), busy = false, connected = false) }
+                        update { it.copy(status = uiText(R.string.host_key_changed_warning), busy = false, connected = false, security = null) }
                         session.close()
                         return
                     }
@@ -588,7 +593,7 @@ internal class SftpViewModel(
                         status = event.message?.asUiText()
                             ?: uiText(R.string.sftp_status_failed),
                         busy = false,
-                        connected = false,
+                        connected = false, security = null,
                         transfer = null,
                         preview = it.preview?.copy(
                             localPath = null,
@@ -604,7 +609,7 @@ internal class SftpViewModel(
                         it.copy(
                             status = uiText(R.string.sftp_status_closed),
                             busy = false,
-                            connected = false,
+                            connected = false, security = null,
                             transfer = null,
                             preview = it.preview?.copy(
                                 localPath = null,
@@ -628,7 +633,7 @@ internal class SftpViewModel(
                     uiText(R.string.host_key_confirmation)
                 },
                 busy = false,
-                connected = false,
+                connected = false, security = null,
                 hostKeyPrompt = HostKeyPrompt(
                     fingerprint,
                     event.algorithm,

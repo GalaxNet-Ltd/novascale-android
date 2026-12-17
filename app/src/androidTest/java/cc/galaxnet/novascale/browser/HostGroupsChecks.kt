@@ -81,7 +81,7 @@ internal object HostGroupsChecks {
         val suffix = UUID.randomUUID().toString()
         val dbName = "host-groups-migration-$suffix.db"
         val hostId = "traditional:test-$suffix"
-        val pending = SshProfileStore(context).encrypt(RemoteConnectionConfig(host = "pending.invalid", username = "fixture"))
+        val pending = SshProfileStore(context).encrypt(hostId, RemoteConnectionConfig(host = "pending.invalid", username = "fixture"))
         try {
             context.openOrCreateDatabase(dbName, Context.MODE_PRIVATE, null).use { db ->
                 db.execSQL("CREATE TABLE traditional_hosts (id TEXT NOT NULL, name TEXT NOT NULL, pendingCredential TEXT, pendingDelete INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(id))")

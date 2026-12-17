@@ -262,6 +262,7 @@ print("APP_WHEEL_OK" if ok else "APP_WHEEL_FAILED", flush=True)
     def handle(connection):
         transport = paramiko.Transport(connection)
         try:
+            transport.use_compression()
             transport.add_server_key(key)
             if args.ui:
                 transport.set_subsystem_handler("sftp", paramiko.SFTPServer, UploadServer, receipts)

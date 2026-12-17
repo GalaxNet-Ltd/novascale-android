@@ -15,6 +15,8 @@ mod sftp;
 mod shell_health;
 mod shell_herdr;
 mod shell_sessions;
+mod ssh_keys;
+mod ssh_security;
 mod terminal;
 mod terminal_metadata;
 mod terminal_search;
@@ -25,6 +27,7 @@ use jni::{Env, NativeMethod, jni_sig, jni_str, native_method};
 use model::{API_VERSION, Command};
 use session::{SessionKind, manager, start_response};
 use std::os::fd::{FromRawFd, OwnedFd};
+use zeroize::Zeroizing;
 
 const _NATIVE_BUILD_INFO: NativeMethod = native_method! {
     java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
@@ -34,6 +37,16 @@ const _NATIVE_BUILD_INFO: NativeMethod = native_method! {
 const _NATIVE_START_SSH: NativeMethod = native_method! {
     java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
     static extern fn native_start_ssh(fd: jint, request: JString) -> JString,
+};
+
+const _NATIVE_START_MANAGED: NativeMethod = native_method! {
+    java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
+    static extern fn native_start_managed(fd: jint, kind: JString, request: JString, private_key: [jbyte]) -> JString,
+};
+
+const _NATIVE_SSH_KEY: NativeMethod = native_method! {
+    java_type = "cc.galaxnet.novascale.nativecore.NativeCore",
+    static extern fn native_ssh_key(algorithm: JString, input: [jbyte], passphrase: [jbyte]) -> [jbyte],
 };
 
 const _NATIVE_PROBE_SHELL: NativeMethod = native_method! {
@@ -127,10 +140,71 @@ fn native_build_info<'local>(
     JString::from_str(
         env,
         format!(
-            r#"{{"apiVersion":{},"rustCore":"0.1.0","russh":"0.62.2","russhSftp":"2.3.0","ghostty":"vt-1.1.0","ghosttyCommit":"58deb5fb92503433c9da25047f9e7932b0ef1a2c","snapshotAbi":2,"imageSnapshotAbi":1,"crypto":"ring+rsa"}}"#,
+            r#"{{"apiVersion":{},"rustCore":"0.1.0","russh":"0.66.2","sshKeyApi":1,"sshSecurityApi":1,"russhSftp":"2.3.0","ghostty":"vt-1.1.0","ghosttyCommit":"58deb5fb92503433c9da25047f9e7932b0ef1a2c","snapshotAbi":2,"imageSnapshotAbi":1,"crypto":"ring+rsa"}}"#,
             API_VERSION
         ),
     )
+}
+
+fn native_ssh_key<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    algorithm: JString<'local>,
+    input: JByteArray<'local>,
+    passphrase: JByteArray<'local>,
+) -> Result<JByteArray<'local>, jni::errors::Error> {
+    if java_string_too_long(env, &algorithm, 64)?
+        || input.len(env)? > ssh_keys::MAX_KEY_BYTES
+        || passphrase.len(env)? > ssh_keys::MAX_PASSPHRASE_BYTES
+    {
+        return env.byte_array_from_slice(&ssh_keys::size_error());
+    }
+    let algorithm = algorithm.try_to_string(env)?;
+    let input = Zeroizing::new(env.convert_byte_array(input)?);
+    let passphrase = Zeroizing::new(env.convert_byte_array(passphrase)?);
+    env.byte_array_from_slice(&ssh_keys::packet(&algorithm, &input, &passphrase))
+}
+
+fn native_start_managed<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    fd: jint,
+    kind: JString<'local>,
+    request: JString<'local>,
+    private_key: JByteArray<'local>,
+) -> Result<JString<'local>, jni::errors::Error> {
+    let invalid = || start_response(Err(session::StartError::InvalidRequest));
+    if fd < 0 {
+        return JString::from_str(env, invalid());
+    }
+    // Kotlin has detached the descriptor. Adopt before any fallible JNI call.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    if java_string_too_long(env, &kind, 8)?
+        || java_string_too_long(env, &request, session::HERDR_START_JSON_LIMIT)?
+        || !(1..=ssh_keys::MAX_KEY_BYTES).contains(&private_key.len(env)?)
+    {
+        return JString::from_str(env, invalid());
+    }
+    let kind = match kind.try_to_string(env)?.as_str() {
+        "ssh" => SessionKind::Shell,
+        "sftp" => SessionKind::Sftp,
+        "herdr" => SessionKind::Herdr,
+        _ => return JString::from_str(env, invalid()),
+    };
+    let request = Zeroizing::new(request.try_to_string(env)?);
+    if request.len() > session::HERDR_START_JSON_LIMIT {
+        return JString::from_str(env, invalid());
+    }
+    let key = Zeroizing::new(env.convert_byte_array(private_key)?);
+    let result = manager().start_with_key(fd, &request, kind, Some(key));
+    let id = result.as_ref().ok().copied();
+    let response = JString::from_str(env, start_response(result));
+    if response.is_err()
+        && let Some(id) = id
+    {
+        manager().release(id);
+    }
+    response
 }
 
 fn native_start_ssh<'local>(
@@ -183,7 +257,7 @@ fn start_native<'local>(
             start_response(Err(session::StartError::InvalidRequest)),
         );
     }
-    let request = request.try_to_string(env)?;
+    let request = Zeroizing::new(request.try_to_string(env)?);
     if matches!(kind, SessionKind::Herdr) && request.len() > session::HERDR_START_JSON_LIMIT {
         return JString::from_str(
             env,

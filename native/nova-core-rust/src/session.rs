@@ -6,10 +6,11 @@
 use crate::model::{API_VERSION, Authentication, Command, CoreEvent, StartRequest};
 use crate::sftp::run_sftp;
 use crate::shell_health::ShellHealth;
+use crate::ssh_security::Security;
 use crate::terminal::TerminalState;
 use base64::Engine;
 use russh::client;
-use russh::keys::{PrivateKeyWithHashAlg, decode_secret_key, ssh_key};
+use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate, decode_secret_key, ssh_key};
 use russh::{ChannelMsg, Disconnect};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -23,6 +24,7 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
+use zeroize::{Zeroize, Zeroizing};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const AUTH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -82,7 +84,7 @@ pub enum SessionError {
 // Ordinary SSH/SFTP continue using their existing event channel.
 const HERDR_EVENT_LIMIT: usize = 32;
 const HERDR_EVENT_BYTES: usize = 4 * 1024 * 1024;
-const HERDR_CONTROL_RESERVE: usize = 8;
+const HERDR_CONTROL_RESERVE: usize = 9;
 const HERDR_ERROR_RESERVE_BYTES: usize = 1024;
 // One producer is allowed to convert/parse a Herdr command at a time, and
 // 16 validated commands can be queued without blocking a JNI caller. The
@@ -268,12 +270,16 @@ pub(crate) struct HerdrEventQueue {
     cancel: CancellationToken,
     senders: AtomicUsize,
 }
+// Ordinary event streams use an empty marker to wake the poller for the
+// latest rekey. Even a suspended poller retains at most one such update.
+type PendingRekey = Arc<Mutex<Option<String>>>;
+
 pub(crate) enum EventSender {
-    Ordinary(std_mpsc::Sender<String>),
+    Ordinary(std_mpsc::Sender<String>, PendingRekey),
     Herdr(Arc<HerdrEventQueue>),
 }
 enum EventReceiver {
-    Ordinary(Mutex<std_mpsc::Receiver<String>>),
+    Ordinary(Mutex<std_mpsc::Receiver<String>>, PendingRekey),
     Herdr(Arc<HerdrEventQueue>),
 }
 
@@ -314,7 +320,10 @@ impl HerdrEventQueue {
         let mut position = None;
         if matches!(
             kind,
-            "snapshot_changed" | "herdr_projection" | "herdr_core_inventory"
+            "snapshot_changed"
+                | "herdr_projection"
+                | "herdr_core_inventory"
+                | "ssh_security_changed"
         ) && let Some(index) = state.queue.iter().position(|event| event.kind == kind)
         {
             let old = state.queue.remove(index).expect("event exists");
@@ -366,8 +375,8 @@ impl HerdrEventQueue {
             return;
         }
         // Control events remain observable even if transient traffic overflowed.
-        // There are at most eight distinct control events in one attachment;
-        // reserve exceeds that finite set. A repeated control is replaced.
+        // There are at most nine distinct control events in one attachment;
+        // reserve covers that finite set. A repeated control is replaced.
         if !is_transient(kind)
             && let Some(index) = state.queue.iter().position(|event| event.kind == kind)
         {
@@ -424,7 +433,7 @@ impl HerdrEventQueue {
 impl Clone for EventSender {
     fn clone(&self) -> Self {
         match self {
-            Self::Ordinary(sender) => Self::Ordinary(sender.clone()),
+            Self::Ordinary(sender, rekey) => Self::Ordinary(sender.clone(), rekey.clone()),
             Self::Herdr(queue) => {
                 queue.senders.fetch_add(1, Ordering::Relaxed);
                 Self::Herdr(queue.clone())
@@ -470,11 +479,16 @@ impl SessionEntry {
     pub fn poll_event(&self, timeout_ms: u64) -> String {
         let wait = Duration::from_millis(timeout_ms.min(30_000));
         match &self.events {
-            EventReceiver::Ordinary(receiver) => match receiver
+            EventReceiver::Ordinary(receiver, rekey) => match receiver
                 .lock()
                 .expect("event receiver poisoned")
                 .recv_timeout(wait)
             {
+                Ok(event) if event.is_empty() => rekey
+                    .lock()
+                    .expect("rekey slot poisoned")
+                    .take()
+                    .unwrap_or_default(),
                 Ok(event) => event,
                 Err(std_mpsc::RecvTimeoutError::Timeout) => String::new(),
                 Err(std_mpsc::RecvTimeoutError::Disconnected) => {
@@ -627,9 +641,37 @@ impl SessionManager {
         request_json: &str,
         kind: SessionKind,
     ) -> Result<u64, StartError> {
-        let request: StartRequest =
+        self.start_with_key(fd, request_json, kind, None)
+    }
+
+    pub(crate) fn start_with_key(
+        &self,
+        fd: OwnedFd,
+        request_json: &str,
+        kind: SessionKind,
+        key_bytes: Option<Zeroizing<Vec<u8>>>,
+    ) -> Result<u64, StartError> {
+        let mut request: StartRequest =
             serde_json::from_str(request_json).map_err(|_| StartError::InvalidRequest)?;
         request.validate().map_err(|_| StartError::InvalidRequest)?;
+        match (&mut request.authentication, key_bytes) {
+            (
+                Authentication::ManagedKey {
+                    fingerprint,
+                    private_key,
+                },
+                Some(mut key),
+            ) if fingerprint.starts_with("SHA256:")
+                && fingerprint.len() == 50
+                && (1..=crate::ssh_keys::MAX_KEY_BYTES).contains(&key.len()) =>
+            {
+                *private_key = std::mem::take(&mut key);
+            }
+            (Authentication::ManagedKey { .. }, _) | (_, Some(_)) => {
+                return Err(StartError::InvalidRequest);
+            }
+            (_, None) => {}
+        }
         if request.herdr_tui_upload.is_some() && !matches!(kind, SessionKind::Sftp) {
             return Err(StartError::InvalidRequest);
         }
@@ -656,9 +698,10 @@ impl SessionManager {
             )
         } else {
             let (sender, receiver) = std_mpsc::channel();
+            let rekey = PendingRekey::default();
             (
-                EventSender::Ordinary(sender),
-                EventReceiver::Ordinary(Mutex::new(receiver)),
+                EventSender::Ordinary(sender, rekey.clone()),
+                EventReceiver::Ordinary(Mutex::new(receiver), rekey),
             )
         };
         let (command_sender, command_receiver) =
@@ -817,6 +860,7 @@ pub(crate) fn runtime() -> Result<&'static Runtime, ()> {
 }
 
 pub(crate) struct HostKeyHandler {
+    security: Arc<Mutex<Security>>,
     expected: Option<String>,
     rejected: Arc<AtomicBool>,
     events: EventSender,
@@ -827,8 +871,17 @@ impl client::Handler for HostKeyHandler {
 
     async fn check_server_key(
         &mut self,
-        server_public_key: &ssh_key::PublicKey,
+        identity: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
+        // NovaScale pins raw host keys. A certificate requires separate trust policy.
+        let PublicKeyOrCertificate::PublicKey {
+            key: server_public_key,
+            ..
+        } = identity
+        else {
+            self.rejected.store(true, Ordering::Release);
+            return Ok(false);
+        };
         let fingerprint = format!(
             "{}",
             server_public_key.fingerprint(ssh_key::HashAlg::Sha256)
@@ -849,6 +902,21 @@ impl client::Handler for HostKeyHandler {
         }
         Ok(accepted)
     }
+
+    async fn kex_done(
+        &mut self,
+        _shared_secret: Option<&[u8]>,
+        names: &russh::Names,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        // russh has already checked the initial host key against this pin.
+        let verified = self.expected.as_deref().ok_or(russh::Error::UnknownKey)?;
+        self.security
+            .lock()
+            .expect("SSH security state poisoned")
+            .negotiated(names, verified, &self.events);
+        Ok(())
+    }
 }
 
 pub async fn connect_authenticated(
@@ -863,12 +931,15 @@ pub async fn connect_authenticated(
     let stream = UnixStream::from_std(std_stream).map_err(|_| SessionError::InvalidStream)?;
 
     let rejected = Arc::new(AtomicBool::new(false));
+    let security = Arc::new(Mutex::new(Security::default()));
     let handler = HostKeyHandler {
+        security: security.clone(),
         expected: request.expected_host_key.clone(),
         rejected: rejected.clone(),
         events: events.clone(),
     };
     let config = Arc::new(client::Config {
+        preferred: crate::ssh_security::preferred(request.compression),
         keepalive_interval: Some(Duration::from_secs(30)),
         keepalive_max: 3,
         ..Default::default()
@@ -888,28 +959,38 @@ pub async fn connect_authenticated(
 
     let mut authentication = std::mem::replace(&mut request.authentication, Authentication::None);
     let result = timeout(AUTH_TIMEOUT, async {
-        match &mut authentication {
-            Authentication::None => session.authenticate_none(request.username.clone()).await,
+        let key = match &authentication {
+            Authentication::None => {
+                return session.authenticate_none(request.username.clone()).await;
+            }
             Authentication::Password { password } => {
-                session
+                return session
                     .authenticate_password(request.username.clone(), password.as_str())
-                    .await
+                    .await;
             }
             Authentication::PrivateKey {
                 private_key,
                 passphrase,
-            } => {
-                let key = decode_secret_key(private_key, passphrase.as_deref())
-                    .map_err(|_| russh::Error::CouldNotReadKey)?;
-                let hash_algorithm = session.best_supported_rsa_hash().await?.flatten();
-                session
-                    .authenticate_publickey(
-                        request.username.clone(),
-                        PrivateKeyWithHashAlg::new(Arc::new(key), hash_algorithm),
-                    )
-                    .await
-            }
-        }
+            } => decode_secret_key(private_key, passphrase.as_deref())
+                .map_err(|_| russh::Error::CouldNotReadKey)?,
+            Authentication::ManagedKey {
+                private_key,
+                fingerprint,
+            } => crate::ssh_keys::managed(private_key, fingerprint)
+                .ok_or(russh::Error::CouldNotReadKey)?,
+        };
+        authentication.zeroize();
+        let hash_algorithm = if matches!(key.algorithm(), ssh_key::Algorithm::Rsa { .. }) {
+            session.best_supported_rsa_hash().await?.flatten()
+        } else {
+            None
+        };
+        session
+            .authenticate_publickey(
+                request.username.clone(),
+                PrivateKeyWithHashAlg::new(Arc::new(key), hash_algorithm),
+            )
+            .await
     })
     .await
     .map_err(|_| SessionError::AuthenticationTimeout)?
@@ -923,7 +1004,10 @@ pub async fn connect_authenticated(
     if !result.success() {
         return Err(SessionError::Authentication);
     }
-    emit(events, CoreEvent::named("authenticated"));
+    security
+        .lock()
+        .expect("SSH security state poisoned")
+        .authenticated(events);
     Ok(session)
 }
 
@@ -1192,8 +1276,19 @@ pub fn emit(sender: &EventSender, event: CoreEvent<'_>) {
     let kind = event.event_type;
     let json = event_json(event);
     match sender {
-        EventSender::Ordinary(sender) => {
-            let _ = sender.send(json);
+        EventSender::Ordinary(sender, pending) => {
+            if kind == "ssh_security_changed" {
+                if pending
+                    .lock()
+                    .expect("rekey slot poisoned")
+                    .replace(json)
+                    .is_none()
+                {
+                    let _ = sender.send(String::new());
+                }
+            } else {
+                let _ = sender.send(json);
+            }
         }
         EventSender::Herdr(queue) => queue.push(kind, json),
     }
@@ -1223,7 +1318,7 @@ pub(crate) fn emit_herdr_projection(sender: &EventSender, payload: &[u8]) -> boo
     json.push_str(payload);
     json.push_str(SUFFIX);
     match sender {
-        EventSender::Ordinary(sender) => sender.send(json).is_ok(),
+        EventSender::Ordinary(sender, _) => sender.send(json).is_ok(),
         EventSender::Herdr(queue) => {
             queue.push("herdr_projection", json);
             !queue.cancel.is_cancelled()
@@ -1289,6 +1384,31 @@ mod tests {
             senders: AtomicUsize::new(1),
         });
         (queue.clone(), EventSender::Herdr(queue))
+    }
+
+    #[test]
+    fn rekey_updates_are_coalesced_on_both_event_channels() {
+        let (tx, rx) = std_mpsc::channel();
+        let slot = PendingRekey::default();
+        let ordinary = EventSender::Ordinary(tx, slot.clone());
+        let (queue, herdr) = herdr_test_queue();
+        for revision in 1..=1000 {
+            for sender in [&ordinary, &herdr] {
+                let mut event = CoreEvent::named("ssh_security_changed");
+                event.revision = Some(revision);
+                emit(sender, event);
+            }
+        }
+        assert_eq!(rx.try_recv().unwrap(), "");
+        assert!(rx.try_recv().is_err());
+        let latest = slot.lock().unwrap().take().unwrap();
+        assert_eq!(queue.poll(0), latest);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&latest).unwrap()["revision"],
+            1000
+        );
+        assert!(queue.state.lock().unwrap().queue.is_empty());
+        assert!(!queue.cancel.is_cancelled());
     }
 
     #[test]
@@ -1403,7 +1523,7 @@ mod tests {
     #[test]
     fn herdr_projection_wraps_bounded_serialized_payload_without_reparse() {
         let (sender, receiver) = std_mpsc::channel();
-        let sender = EventSender::Ordinary(sender);
+        let sender = EventSender::Ordinary(sender, Default::default());
         assert!(emit_herdr_projection(
             &sender,
             br#"{"ready":true,"target_epoch":7}"#
@@ -1469,6 +1589,43 @@ mod tests {
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
         assert_eq!(right.read(&mut [0; 1]).unwrap(), 0);
+    }
+
+    #[test]
+    fn managed_key_rejections_consume_the_owned_descriptor() {
+        use serde_json::json;
+        let sessions = SessionManager::new();
+        let fingerprint = format!("SHA256:{}", "A".repeat(43));
+        let managed = json!({"type":"managed_key","fingerprint":fingerprint});
+        for (authentication, bytes) in [
+            (json!({"type":"none"}), Some(vec![1])),
+            (managed.clone(), None),
+            (managed.clone(), Some(vec![])),
+            (managed, Some(vec![1; crate::ssh_keys::MAX_KEY_BYTES + 1])),
+            (
+                json!({"type":"managed_key","fingerprint":"invalid"}),
+                Some(vec![1]),
+            ),
+            (
+                json!({"type":"managed_key","fingerprint":fingerprint,"private_key":"inline"}),
+                Some(vec![1]),
+            ),
+        ] {
+            let (local, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
+            let request =
+                json!({"host":"fixture.invalid","username":"test","authentication":authentication});
+            assert!(matches!(
+                sessions.start_with_key(
+                    local.into(),
+                    &request.to_string(),
+                    SessionKind::Shell,
+                    bytes.map(Zeroizing::new)
+                ),
+                Err(StartError::InvalidRequest)
+            ));
+            peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            assert_eq!(peer.read(&mut [0; 1]).unwrap(), 0);
+        }
     }
 
     #[test]
@@ -1705,7 +1862,7 @@ mod tests {
         let (_event_sender, events) = std_mpsc::channel();
         let entry = SessionEntry {
             shell_health: Arc::default(),
-            events: EventReceiver::Ordinary(Mutex::new(events)),
+            events: EventReceiver::Ordinary(Mutex::new(events), Default::default()),
             commands: sender,
             terminal: Arc::new(Mutex::new(TerminalState::new(80, 24, None))),
             search_events: std::sync::Weak::new(),

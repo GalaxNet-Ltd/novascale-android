@@ -18,7 +18,23 @@ The Android application includes:
 
 - One app-scoped `tsnet.Server` built from official stable `tailscale.com v1.106.5` with automatic hybrid key exchange for compatible peers. On the first successful discovery in a Ping run, the app can send one TSMP ping through WireGuard to an idle, verified peer. The handshake label uses the current session protocol. Latency and route come from discovery.
 - External-browser web login, multiple saved tailnets with one active node, default/custom HTTPS control servers, isolated persisted identities and SSH settings, native profile switching, lifetime peer discovery with an online-only default, route-aware Tailscale ping, logout, and a socket-pair FD bridge for tailnet streams.
-- `russh 0.62.2` SSH with Tailscale SSH none, password, and OpenSSH private-key authentication; strict shared TOFU/change host-key handling; PTY resize; and up to six terminal tabs.
+- `russh 0.66.2` SSH with Tailscale SSH none, password, and OpenSSH private-key authentication; strict shared TOFU/change host-key handling; PTY resize; and up to six terminal tabs.
+- **Settings → SSH Keys** generates ECDSA P-384, P-521 or Ed25519 keys and
+  imports OpenSSH and supported PEM private keys, including RSA. Copy the public
+  key to the server, then choose it under **SSH settings → Key** for each host.
+  Existing inline credentials keep working. **Add to SSH Keys** makes them reusable.
+- Android Keystore protects each local private key. Encrypted imports need the
+  passphrase once. The saved copy works automatically on reconnect. Keep another
+  way into your server because generated keys cannot be exported or restored
+  after device loss, uninstall or clearing app data.
+- **Settings → Terminal → SSH compression** is on by default for all hosts.
+  New Terminal, Files and Herdr connections use compression after sign-in if
+  the server supports it. Changing the switch leaves open connections alone.
+  Check **Connection Security** to see what each connection negotiated.
+- **Connection Security** in Terminal, Files and Herdr shows the negotiated SSH
+  exchange, verified host fingerprint and rekeys. The client prefers hybrid
+  ML-KEM or SNTRUP and supports classical SSH when required. The shield describes
+  the SSH exchange independently of your login key and the tailnet handshake.
 - Optional tmux and Herdr TUI session discovery in SSH settings. Each tab can open a plain shell, attach to an existing session or create one. Detaching the remote client returns to a shell in that tab. These SSH options are free.
 - In any SSH tab, tap **Paste** above the keyboard to insert text or a web link. If the Android clipboard contains one readable file or image, NovaScale uploads it through SFTP to a private directory under `/tmp` on the SSH host. Choose **Paste path** to insert the path without pressing Enter or **Copy path** to save it for later. Files can be up to 64 MiB and clipboard images up to 8 MiB. Large images may be scaled down.
 - **Background & notifications** shows the optional service for active SSH and native Herdr sessions, session counts and Android battery settings. Enable terminal alerts separately. After more than 30 seconds away or a network change, NovaScale checks resumable connections and keeps responsive sessions. Android can still suspend networking or stop the app.
@@ -88,7 +104,7 @@ Requirements:
 - Android SDK platform 36 and Build Tools 36.0.0
 - Android NDK 28.2.13676358 (r28c)
 - Go 1.27.4 (the AAR script selects the pinned toolchain automatically)
-- Rust 1.88 or newer with `aarch64-linux-android` and `x86_64-linux-android` targets
+- Rust 1.89 or newer with `aarch64-linux-android` and `x86_64-linux-android` targets
 - `curl`, `tar`, `unzip`, and `readelf`
 
 Zig 0.17.0 is downloaded and checksum-verified by the native build when absent. Go mobile tools are built from the locked module graph.

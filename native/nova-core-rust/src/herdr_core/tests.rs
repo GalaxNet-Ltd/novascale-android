@@ -22,7 +22,7 @@ fn fixture() -> (Client, sync::Receiver<String>, Arc<AtomicU64>) {
             &request,
             terminal,
             epoch.clone(),
-            EventSender::Ordinary(sender),
+            EventSender::Ordinary(sender, Default::default()),
         ),
         events,
         epoch,

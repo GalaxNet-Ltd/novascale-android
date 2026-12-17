@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatterySaver
+import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.automirrored.outlined.ShortText
@@ -101,6 +102,26 @@ private fun TerminalSettingSwitch(title: Int, detail: Int, icon: ImageVector, en
         titleMaxLines = 3, descriptionMaxLines = 6,
         trailing = { Switch(checked = enabled, onCheckedChange = null) },
     )
+}
+
+@Composable
+internal fun SshCompressionSetting(preferences: AppPreferences) {
+    val compression by preferences.sshCompression.collectAsStateWithLifecycle(initialValue = null)
+    val current = compression ?: return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    NovaGroupedCard(Modifier.fillMaxWidth()) {
+        TerminalSettingSwitch(R.string.ssh_compression, R.string.ssh_compression_detail,
+            Icons.Outlined.Compress, current) { enabled ->
+            scope.launch {
+                try {
+                    preferences.setSshCompression(enabled)
+                } catch (_: java.io.IOException) {
+                    Toast.makeText(context, R.string.ssh_settings_save_failed, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -13,6 +13,23 @@ pass repeatedly through Kotlin or JNI. The Rust core uses `russh` and
 connections, and owns terminal state through the public C API adapter for
 `libghostty-vt` in `native/nova-ghostty-zig/`.
 
+Each SSH session offers three ML-KEM hybrids, both SNTRUP761/X25519 names,
+then Curve25519 and SHA-2 Diffie-Hellman in the same handshake. The
+[source record](third_party/russh/README.md) documents the SNTRUP prerelease
+and its audit status. The SSH handler records the negotiated names and verified
+host fingerprint. Only authentication releases the initial snapshot to the
+UI. Later exchanges update one pending snapshot per session, preserving the
+original exchange, strict KEX and a monotonic count. The indicator uses exact
+algorithm names. A secondary upload consumes its own events independently.
+
+The shared SSH dialer reads one DataStore preference before each connection,
+including reconnects and separate SFTP uploads on either route. A missing
+preference enables compression. A read error leaves it off for that attempt.
+The client offers delayed `zlib@openssh.com` followed by `none`, or just `none`
+when disabled. Compression starts after authentication. Active sessions retain
+their original preference across rekeys. Connection Security reports what the
+server and client negotiated in each direction.
+
 The Android `app/` module uses Compose for application screens. `terminal-ui/`
 contains NovaScale's independent Apache-2.0 Canvas renderer, input handling and
 selection UI. Per-view font/measurement caches and retained GPU row commands
@@ -182,6 +199,30 @@ node; public internet destinations use the node's ordinary network dial path.
 Browser proxy credentials and saved SSH secrets are encrypted using keys
 protected by Android Keystore. The app keeps its tailnet state in private
 storage and disables upstream remote diagnostic log uploads.
+
+SSH Keys is an installation-wide library. Tailnet and traditional host
+credentials stay separately scoped. Each new encrypted host record is bound
+to its scope and host ID. A managed credential contains only the key UUID
+and expected public fingerprint. Version 1 inline keys continue to work
+until the user links a library key and saves the host. Removing a profile
+leaves the library intact.
+
+The Android Keystore holds one non-exportable AES-256-GCM key per UUID.
+Room stores the encrypted SSH key, IV, tag and public metadata. The version,
+UUID, algorithm and fingerprint are authenticated. Creation and deletion are
+journaled across Room and Keystore. A missing alias or failed integrity check
+blocks use. The library and encrypted host records are excluded from backup
+and device transfer.
+
+Import uses a temporary document grant or an explicit paste. Rust bounds
+key parsing and password derivation before producing a canonical key. During
+login, Kotlin resolves the chosen reference again after dial and passes a
+short-lived byte array separately from the JSON control request. The private
+SSH key is decrypted in app memory for use. Rust reconstructs and checks the
+fingerprint, verifies the host before signing and clears the key material.
+Deletion cancels pending uses and blocks future attempts. An authenticated
+session can finish. Removing local credentials leaves server authorization
+unchanged.
 
 The repository includes build scripts and dependency locks for the Go, Rust,
 Zig, Gradle, and Android components. `third_party/` records upstream pins and

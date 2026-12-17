@@ -1,5 +1,58 @@
 # NovaScale Android MVP Test Guide
 
+## SSH Keys and Connection Security
+
+Install both community debug APKs on a disposable emulator. Run these checks
+from the Android checkout with adb on the path. The Python key fixture needs
+Paramiko with ML-KEM support (tested with 5.1.0).
+
+```bash
+export ANDROID_SERIAL=emulator-5556
+for suite in ssh-key-storage ssh-key-ui; do
+  adb shell am instrument -w -e suite "$suite" \
+    cc.galaxnet.novascale.community.debug.test/cc.galaxnet.novascale.browser.ProxyInstrumentation
+done
+python3 scripts/test-ssh-keys.py --serial "$ANDROID_SERIAL"
+cd native/nova-core-rust
+cargo test --locked --lib
+cargo test --locked --lib ssh_ -- --include-ignored --test-threads=2
+NOVA_SSH_ANDROID_SERIAL="$ANDROID_SERIAL" cargo test --locked --test android_kex -- --ignored --nocapture
+```
+
+The storage checks exercise Android Keystore, alias loss, tampering,
+interrupted operations, profile binding and inline key compatibility. The
+UI fixture supplies an encrypted PKCS#8 document URI through a test activity
+result registry. Check cancellation, passphrase retry, duplicate detection,
+generation, rename, selection and deletion. Separately use the system picker
+with an extensionless key, test explicit paste, confirm the import screen
+blocks capture and verify TalkBack and hardware keyboard navigation.
+
+The Python fixture pins a disposable host, authenticates a generated key in
+Terminal and Files, forces independent hybrid and classical rekeys, reads
+the visible security sheet and checks reconnect after deletion. Both endpoints
+verify delayed compression in both directions. The test turns off the global
+switch, reconnects Files, checks for `none` while Terminal stays compressed
+and restores the original setting. The Rust Android fixture offers only
+`none` while restricting the server to each of the five hybrids and Curve25519.
+It reports the median time from dial to authentication over
+three runs after one warmup. These timings include adb and the host fixture.
+For OpenSSH and encrypted key test prerequisites see the
+[Russh source record](third_party/russh/README.md#verification).
+
+On a fresh install and after upgrading from a build without the switch,
+open Settings and find **SSH compression** under Terminal. Check that it
+starts on. Turn it off, restart the app and confirm it stays off. Verify
+that Connection Security reports `none` on new connections to a server
+that supports compression. Turn it back on and reconnect to see
+`zlib@openssh.com`. Repeat on direct and tailnet hosts.
+
+Before release, verify both routes on real hosts. Try an existing inline key,
+save it to the library, cancel the host edit and confirm the original still
+works. Save the reference, share the key across profiles and check the linked
+host list. Verify changed host pins still require confirmation. Confirm that
+reconnecting or changing tabs never shows the previous connection's details.
+Check both Herdr modes and compare the displayed exchange with server logs.
+
 ## Tailnet handshake and SSH sessions
 
 Run `go test ./...` in `native/nova-tailnet-go` with the compiler in
@@ -27,8 +80,8 @@ until the fixture stops it.
 
 The SSH checks replace and clear the disposable device's clipboard. They
 exercise accessory Paste in a plain shell, tmux and a legacy Herdr client.
-The in-memory SFTP fixture checks file bytes, permissions and unique
-paths. It rejects unexpected terminal input, a stale path, or an extra
+The in-memory SFTP fixture forces a rekey during each upload and checks
+file bytes, permissions and unique paths. It rejects unexpected terminal input, a stale path, or an extra
 Enter. A missing host key must block the upload before a new connection.
 Check that detaching the client keeps **Copy path** available and disables
 **Paste path** for the replacement shell.

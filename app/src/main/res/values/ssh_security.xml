@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_compression">SSH compression</string>
+    <string name="ssh_compression_detail">Reduce data use when the server supports it. Applies after sign-in to new Terminal, Files and Herdr connections on all hosts.</string>
+    <string name="ssh_security_title">Connection Security</string>
+    <string name="ssh_security_pqc">Hybrid PQC</string>
+    <string name="ssh_security_hybrid">Hybrid post-quantum key exchange</string>
+    <string name="ssh_security_classical">Classical key exchange</string>
+    <string name="ssh_security_unknown">Key exchange unconfirmed</string>
+    <string name="ssh_security_hybrid_help">SSH combined a post-quantum algorithm with a classical algorithm to establish the current traffic keys. Server identity and login are verified separately.</string>
+    <string name="ssh_security_classical_help">SSH traffic is encrypted. The current exchange used only classical algorithms. Check the SSH server version and configuration if you expected a hybrid exchange.</string>
+    <string name="ssh_security_unknown_help">NovaScale cannot confirm which type of key exchange this SSH connection used.</string>
+    <string name="ssh_security_kex">Current key exchange</string>
+    <string name="ssh_security_initial">Initial key exchange</string>
+    <string name="ssh_security_host">Host key algorithm</string>
+    <string name="ssh_security_fingerprint">Verified host fingerprint</string>
+    <string name="ssh_security_cipher">Cipher</string>
+    <string name="ssh_security_integrity">Integrity</string>
+    <string name="ssh_security_compression">Compression</string>
+    <string name="ssh_security_strict">Strict key exchange</string>
+    <string name="ssh_security_enabled">Enabled</string>
+    <string name="ssh_security_disabled">Not negotiated</string>
+    <string name="ssh_security_rekeys">Rekeys</string>
+    <string name="ssh_security_no_value">Unavailable</string>
+    <string name="ssh_security_directions">Sent · %1$s\nReceived · %2$s</string>
+    <string name="ssh_saved_key_unavailable">This SSH key is unavailable. Choose another key in SSH settings.</string>
+</resources>

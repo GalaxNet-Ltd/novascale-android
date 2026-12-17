@@ -74,6 +74,7 @@ internal fun HerdrScreen(
     theme: TerminalThemePalette,
     onDetach: () -> Unit,
     onClose: () -> Unit,
+    onEditSshSettings: () -> Unit = onClose,
     hostName: String = config.host,
     onKeyOrder: (List<String>) -> Unit = {},
     linkOptions: TerminalLinkOptions = TerminalLinkOptions(),
@@ -227,17 +228,20 @@ internal fun HerdrScreen(
         onDismiss = controller.uploads::dismiss,
     )
     if ((!state.connected && !state.recovering) || state.snapshot == null) {
+        val missingKey = (state.status as? UiText.Resource)?.id == R.string.ssh_saved_key_unavailable
         Surface(Modifier.fillMaxSize(), color = NovaTheme.colors.backgroundPrimary) {
             Column(Modifier.fillMaxSize().imePadding()) {
                 NovaScaleTopBar(stringResource(if (controller.core) R.string.herdr_core_title else R.string.herdr_title),
                     showBack = true, onBack = leave)
-                if (state.sessionName != null) {
+                if (missingKey || state.sessionName != null) {
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(hostName, style = MaterialTheme.typography.titleMedium)
                         Text(state.status.asString(), style = MaterialTheme.typography.bodyMedium)
                         if (state.busy) CircularProgressIndicator()
-                        else if (state.hostKeyPrompt == null) {
+                        else if (missingKey) {
+                            NovaPrimaryButton(onClick = onEditSshSettings) { Text(stringResource(R.string.feature_ssh_settings)) }
+                        } else if (state.hostKeyPrompt == null) {
                             NovaPrimaryButton(onClick = { controller.reconnect(config) }) { Text(stringResource(R.string.herdr_reconnect)) }
                             TextButton(onClick = { controller.discover(config) }) { Text(stringResource(R.string.herdr_choose_another)) }
                         }
@@ -246,7 +250,7 @@ internal fun HerdrScreen(
                 }
             }
         }
-        if (state.sessionName == null) {
+        if (!missingKey && state.sessionName == null) {
             val allowanceContent: @Composable () -> Unit = {
                 controller.usageState?.let { usage ->
                     val allowance by usage.collectAsStateWithLifecycle()
@@ -303,7 +307,7 @@ internal fun HerdrScreen(
                         onBrowse = { coreSection = it }, attention = state.coreInventory?.inbox?.any { it.status?.priority == 0 } == true,
                         onUpload = pickUploadFile, onUploadClipboardImage = uploadClipboardImage,
                         onCancelUpload = controller.uploads::cancel,
-                        onFind = openFind,
+                        onFind = openFind, security = state.security,
                         onKeyboard = { terminal?.requestTerminalInput(showSoftwareKeyboard = true) },
                         onReconnect = { controller.reconnect(config) },
                         onClose = { closeRequested = true })
@@ -321,7 +325,7 @@ internal fun HerdrScreen(
                         controller.performAction(action, boot)
                     },
                     onDetach = detach,
-                    onFind = openFind,
+                    onFind = openFind, security = state.security,
                     onKeyboard = { terminal?.requestTerminalInput(showSoftwareKeyboard = true) },
                     onClose = { closeRequested = true }, onReconnect = { controller.reconnect(config) },
                 )

@@ -5,13 +5,15 @@ This inventory is maintained from the first implementation slice. Exact source p
 | Component | Intended use | License | Current source status |
 | --- | --- | --- | --- |
 | AndroidX and Jetpack Compose | Native Android application UI | Apache-2.0 | Maven dependencies pinned by the version catalog |
-| AndroidX Room | Local structured host metadata | Apache-2.0 | Maven `2.8.5`, including its build-time annotation processor; database schema is exported under `app/schemas/` |
+| AndroidX Room | Local host metadata and encrypted SSH key records | Apache-2.0 | Maven `2.8.5`, including its build-time annotation processor; database schema is exported under `app/schemas/` |
 | Google Play Billing | Play-variant purchase integration | Android SDK License | Maven `9.1.0`; hashes, SDK terms and distribution basis under `third_party/play-billing/`. Not bundled in community builds |
 | JSON-java | JVM purchase-receipt tests only | Public Domain | Maven `20250517`; test dependency only, not bundled in APKs; Android uses platform JSON APIs |
 | AndroidX Media3 | Local audio/video playback for SFTP previews | Apache-2.0 | Maven `1.10.1`, commit and AAR hashes under `third_party/media3/` |
 | Tailscale | Embedded tailnet node in the NovaScale Go AAR | BSD-3-Clause | `tailscale.com v1.106.5`; source and Android adaptation record under `third_party/tailscale/` |
 | WireGuard Go | Tailscale peer transport | MIT | `github.com/tailscale/wireguard-go v0.0.0-20261204003109-5d2f71d36889` under `third_party/tailscale/` |
-| Russh and russh-sftp | SSH and SFTP in the Rust core | Apache-2.0 | `russh 0.62.2`, `russh-sftp 2.3.0`; source record under `third_party/russh/` |
+| Russh and russh-sftp | SSH and SFTP in the Rust core | Apache-2.0 | `russh 0.66.2`, `russh-sftp 2.3.0`; source record under `third_party/russh/` |
+| RustCrypto and rand | SSH key generation, import and exchange | Apache-2.0 (MIT also offered) | `ssh-key 0.7.0`, `pkcs8 0.11.0`, `rand 0.10.2`, `ml-kem 0.3.2`, `sntrup-kem 0.1.0-rc.0`. [Pinned sources and licenses](third_party/russh/README.md) |
+| flate2 and dependencies | Delayed SSH compression | Apache-2.0 except simd-adler32 (MIT) | `flate2 1.1.10`, `crc32fast 1.5.4`, `miniz_oxide 0.9.1`, `adler2 2.0.1`, `simd-adler32 0.3.10`. [Pinned sources](third_party/russh/README.md#pinned-crates) |
 | ring | SSH cryptography and desktop challenge response | Apache-2.0 AND ISC | [ring 0.17.14](https://crates.io/crates/ring/0.17.14) pinned in `native/nova-core-rust/Cargo.lock`. See license notices below. |
 | Herdr | Remote session protocol and terminal surface adaptation | Apache-2.0 | Upstream v0.9.1 commit `065ef9d6a531c49fb8bee7e818ef837065b21ee9`; source and modification record under `third_party/herdr/` |
 | rdweb | Desktop session message field definitions | MIT | [Schema pin and source record](third_party/rdweb/README.md) at `6d67e8d89b82c03df60df1adfa5207a0d5802c25` |
@@ -35,6 +37,30 @@ Before code from any additional upstream project is added, record the immutable 
 Historical source records for the removed Chuchu adapter and Termux UI remain
 under `third_party/chuchu/` and `third_party/termux/`. Neither implementation is
 included in the current build; earlier releases retain their original notices.
+
+## simd-adler32 0.3.10
+
+MIT License
+
+Copyright (c) [2021] [Marvin Countryman]
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ## Tailscale Go module
 

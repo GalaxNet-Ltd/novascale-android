@@ -37,6 +37,7 @@ class NovaScaleApplication : Application() {
     internal val billing by lazy { cc.galaxnet.novascale.billing.createBilling(this, applicationScope) }
     internal val preferences: AppPreferences by lazy { AppPreferences(this) }
     internal val terminalAlerts by lazy { TerminalAlerts(this, applicationScope) }
+    internal val sshKeys by lazy { cc.galaxnet.novascale.remote.SshKeyRepository(this, applicationScope) }
     internal val traditionalHosts: cc.galaxnet.novascale.remote.TraditionalHostRepository by lazy { cc.galaxnet.novascale.remote.TraditionalHostRepository(this, applicationScope, billing.manager) { tailnetProfiles.state.value.active?.id } }
     internal val terminalSessions: TerminalSessionRegistry by lazy {
         TerminalSessionRegistry(this, tailnetBackend, applicationScope)
@@ -131,6 +132,7 @@ class NovaScaleApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         observeNetworkChanges()
+        sshKeys
         terminalAlerts
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) = terminalLifecycle.started(activity)

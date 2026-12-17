@@ -87,6 +87,10 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cc.galaxnet.novascale.R
+import cc.galaxnet.novascale.remote.SshSecurity
+import cc.galaxnet.novascale.remote.SshSecurityIndicator
+import cc.galaxnet.novascale.remote.SshSecurityMenuItem
+import cc.galaxnet.novascale.remote.rememberSshSecuritySheet
 import cc.galaxnet.novascale.core.TailnetState
 import cc.galaxnet.novascale.core.TailnetPeer
 import cc.galaxnet.novascale.remote.HostKeyConfirmationDialog
@@ -460,6 +464,7 @@ internal fun TerminalScreen(
                 state.status.asString()
             },
             connected = state.connected,
+            security = state.security,
             showAddTab = tabs.size == 1,
             onExit = detachTerminal,
             onAddTab = addTerminalTab,
@@ -715,6 +720,7 @@ private fun TerminalSessionHeader(
     hostDisplayName: String,
     status: String,
     connected: Boolean,
+    security: SshSecurity?,
     showAddTab: Boolean,
     onExit: () -> Unit,
     onAddTab: () -> Unit,
@@ -723,6 +729,7 @@ private fun TerminalSessionHeader(
     onDisconnect: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val showSecurity = rememberSshSecuritySheet(security, hostDisplayName)
     var showGestures by remember { mutableStateOf(false) }
     if (showGestures) TerminalGestureGuide { showGestures = false }
     val progress = if (connected && settings.commandProgressEnabled) key(tab.runtime) {
@@ -760,6 +767,7 @@ private fun TerminalSessionHeader(
                         maxLines = 1,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NovaSpacing.xs)) {
+                        SshSecurityIndicator(security, colors.connected, colors.secondary)
                         Text(
                             status,
                             color = if (connected) colors.connected else colors.secondary,
@@ -801,6 +809,10 @@ private fun TerminalSessionHeader(
                         if (onFind != null) TerminalFindItem(screenOnly = false, enabled = true) {
                             menuExpanded = false
                             onFind()
+                        }
+                        SshSecurityMenuItem(security) {
+                            menuExpanded = false
+                            showSecurity()
                         }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.terminal_gestures)) },

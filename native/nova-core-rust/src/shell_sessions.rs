@@ -605,7 +605,10 @@ mod tests {
             herdr: herdr(r#"[{"name":"dev","running":true},{"name":"idle","running":false}]"#),
         };
         let (sender, receiver) = std::sync::mpsc::channel();
-        choices.publish(&EventSender::Ordinary(sender), Some("missing"));
+        choices.publish(
+            &EventSender::Ordinary(sender, Default::default()),
+            Some("missing"),
+        );
         let event: serde_json::Value = serde_json::from_str(&receiver.recv().unwrap()).unwrap();
         assert_eq!(event["type"], "shell_choices");
         assert_eq!(

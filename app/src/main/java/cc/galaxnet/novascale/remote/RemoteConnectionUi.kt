@@ -70,10 +70,12 @@ internal fun SshFormSheet(
     onDismiss: () -> Unit,
     onSave: () -> Unit,
     error: String? = null,
+    saveLabel: String = stringResource(R.string.action_save),
+    secure: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // Flinging a long form to its edge should never drag the sheet away.
-    NovaModalSheet(onDismiss, gesturesEnabled = false, dismissEnabled = !saving) {
+    NovaModalSheet(onDismiss, gesturesEnabled = false, dismissEnabled = !saving, secure = secure) {
         Row(
             Modifier.fillMaxWidth().padding(start = 4.dp, end = NovaSpacing.md, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -85,7 +87,7 @@ internal fun SshFormSheet(
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             NovaPrimaryButton(onClick = onSave, enabled = saveEnabled && !saving) {
-                Text(stringResource(R.string.action_save))
+                Text(saveLabel)
             }
         }
         if (error != null) {
@@ -196,7 +198,11 @@ internal fun RemoteConnectionForm(
             AuthenticationKind.entries.forEach { kind ->
                 FilterChip(
                     selected = config.authenticationKind == kind,
-                    onClick = { onConfigChange(config.copy(authenticationKind = kind)) },
+                    onClick = {
+                        val savedKeySelected = kind == AuthenticationKind.PRIVATE_KEY && config.savedKey != null
+                        onConfigChange(config.copy(authenticationKind = kind,
+                            password = if (savedKeySelected) "" else config.password))
+                    },
                     enabled = enabled,
                     label = {
                         Text(stringResource(
@@ -220,17 +226,10 @@ internal fun RemoteConnectionForm(
             SshSecretField(config.password, { onConfigChange(config.copy(password = it)) }, enabled)
         }
         if (config.authenticationKind == AuthenticationKind.PRIVATE_KEY) {
-            OutlinedTextField(
-                value = config.privateKey,
-                onValueChange = { onConfigChange(config.copy(privateKey = it)) },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = enabled,
-                minLines = 4,
-                maxLines = 8,
-                label = { Text(stringResource(R.string.label_openssh_private_key)) },
-                supportingText = { Text(stringResource(R.string.private_key_storage_description)) },
-            )
-            SshSecretField(config.passphrase, { onConfigChange(config.copy(passphrase = it)) }, enabled, passphrase = true)
+            SshKeySelection(config, onConfigChange, enabled)
+            if (config.savedKey == null && config.privateKey.isNotBlank()) {
+                SshSecretField(config.passphrase, { onConfigChange(config.copy(passphrase = it)) }, enabled, passphrase = true)
+            }
         }
         val options = config.shellOptions
         fun changeOptions(value: ShellOptions) = onConfigChange(config.copy(shellOptions = value))

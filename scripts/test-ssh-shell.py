@@ -320,13 +320,29 @@ class IsolatedTmux:
         subprocess.run(self.command + ["kill-server"], timeout=5, check=False, **self.kwargs)
 
 
+class RekeyUploadServer(UploadServer):
+    def __init__(self, server, transport):
+        super().__init__(server, server.server.receipts, server.server.upload_paths)
+        self.transport = transport
+        self.rekeys = server.server.upload_rekeys
+
+    def open(self, path, flags, attr):
+        handle = super().open(path, flags, attr)
+        if isinstance(handle, paramiko.SFTPHandle):
+            # This runs on the SFTP worker. Hold the open reply until the
+            # secondary transport rekeys, while the app waits for the handle.
+            self.transport.renegotiate_keys()
+            self.rekeys.append(path)
+        return handle
+
+
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         fixture = ShellFixture(self.server)
         with paramiko.Transport(self.request) as transport:
+            transport.use_compression()
             transport.add_server_key(self.server.key)
-            transport.set_subsystem_handler("sftp", paramiko.SFTPServer, UploadServer,
-                                            self.server.receipts, self.server.upload_paths)
+            transport.set_subsystem_handler("sftp", paramiko.SFTPServer, RekeyUploadServer, transport)
             fixture.install(transport)
             transport.start_server(server=fixture)
             while transport.is_active():
@@ -494,6 +510,7 @@ def main():
         server.paste_done = threading.Event()
         server.receipts = []
         server.upload_paths = []
+        server.upload_rekeys = []
         server.key = paramiko.RSAKey.generate(2048)
         fingerprint = "SHA256:" + base64.b64encode(hashlib.sha256(server.key.asbytes()).digest()).decode().rstrip("=")
         server.herdr = IsolatedHerdr(root, args.herdr) if args.herdr else None
@@ -536,7 +553,9 @@ def main():
             if (not server.paste_done.is_set() or server.paste_dials != {"paste": 4, "paste-tmux": 2}
                     or server.receipts != ["file", "file", "image", "file"] or len(set(server.upload_paths)) != 4):
                 raise SystemExit("Expected four isolated SFTP uploads and an exact SSH paste transcript")
-            print("PASS: SSH, tmux and legacy Herdr uploads, explicit direct and copied-path paste.")
+            if server.upload_rekeys != server.upload_paths:
+                raise SystemExit("Expected an independent SSH rekey during each upload")
+            print("PASS: SSH, tmux and legacy Herdr uploads with rekeys, explicit direct and copied-path paste.")
             print("PASS: requested SSH focus, Herdr status evidence, deduplication and detach.")
             print("PASS: OSC titles, per-event previews and command progress across SSH.")
             print("PASS: healthy tmux retained across long returns and handover, one replacement on timeout, plain shell retained.")

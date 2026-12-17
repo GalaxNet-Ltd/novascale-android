@@ -601,7 +601,7 @@ mod tests {
     fn clipboard_is_suppressed_before_ready_and_after_invalidation() {
         let terminal = Arc::new(Mutex::new(TerminalState::new(80, 24, None)));
         let (sender, receiver) = std::sync::mpsc::channel();
-        let events = EventSender::Ordinary(sender);
+        let events = EventSender::Ordinary(sender, Default::default());
         let displayed_target_epoch = Arc::new(AtomicU64::new(0));
         let output = || Output {
             clipboard: b"secret".to_vec(),
@@ -630,7 +630,7 @@ mod tests {
     fn displayed_epoch_changes_only_with_coherent_render_and_invalidates() {
         let terminal = Arc::new(Mutex::new(TerminalState::new(80, 24, None)));
         let (sender, _receiver) = std::sync::mpsc::channel();
-        let events = EventSender::Ordinary(sender);
+        let events = EventSender::Ordinary(sender, Default::default());
         let epoch = Arc::new(AtomicU64::new(0));
         let frame = |state: &[u8], ansi: &[u8]| {
             let metadata: serde_json::Value = serde_json::from_slice(state).unwrap();
@@ -681,7 +681,7 @@ mod tests {
     fn navigation_completion_follows_projection_and_display_publication() {
         let terminal = Arc::new(Mutex::new(TerminalState::new(80, 24, None)));
         let (sender, receiver) = std::sync::mpsc::channel();
-        let events = EventSender::Ordinary(sender);
+        let events = EventSender::Ordinary(sender, Default::default());
         let epoch = Arc::new(AtomicU64::new(0));
         let mut output = Output {
             state: br#"{"ready":true,"target_epoch":42}"#.to_vec(),

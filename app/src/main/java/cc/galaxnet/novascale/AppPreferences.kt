@@ -27,11 +27,19 @@ import cc.galaxnet.novascale.terminalfeature.TerminalThemePalette
 import cc.galaxnet.novascale.terminalfeature.decodeImportedTerminalThemes
 import cc.galaxnet.novascale.terminalfeature.encodeImportedTerminalThemes
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 private val Context.novaScaleSettings: DataStore<Preferences> by preferencesDataStore(
     name = "novascale_settings",
 )
+
+private val SSH_COMPRESSION = booleanPreferencesKey("ssh_compression")
+
+// A missing setting defaults to on. An unreadable setting must respect a possible opt-out.
+internal fun Context.sshCompressionPreference(): Flow<Boolean> = novaScaleSettings.data
+    .map { it[SSH_COMPRESSION] ?: true }
+    .catch { if (it is java.io.IOException) emit(false) else throw it }
 
 internal class AppPreferences(private val context: Context) {
     private val onboardingKey = booleanPreferencesKey("onboarding_complete")
@@ -42,6 +50,12 @@ internal class AppPreferences(private val context: Context) {
     suspend fun setAppLanguage(tag: String) {
         require(tag in listOf("", "en", "zh-Hans", "zh-Hant"))
         context.novaScaleSettings.edit { it[APP_LANGUAGE] = tag }
+    }
+
+    val sshCompression = context.sshCompressionPreference()
+
+    suspend fun setSshCompression(enabled: Boolean) {
+        context.novaScaleSettings.edit { it[SSH_COMPRESSION] = enabled }
     }
 
     val proxySettings: Flow<cc.galaxnet.novascale.browser.ProxySettings> = context.novaScaleSettings.data.map { values ->

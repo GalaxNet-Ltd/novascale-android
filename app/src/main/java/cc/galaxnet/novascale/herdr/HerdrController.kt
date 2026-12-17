@@ -17,7 +17,9 @@ import cc.galaxnet.novascale.remote.HostKeyPrompt
 import cc.galaxnet.novascale.remote.KnownHostStore
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.remote.SshTransport
-import cc.galaxnet.novascale.remote.startRemoteSession
+import cc.galaxnet.novascale.remote.SshSecurity
+import cc.galaxnet.novascale.remote.sshStartError
+import cc.galaxnet.novascale.remote.startSshSession
 import cc.galaxnet.novascale.terminalfeature.TerminalReturnTicket
 import cc.galaxnet.novascale.terminalfeature.upload.TerminalUploadRoute
 import cc.galaxnet.novascale.terminalfeature.upload.TerminalUploadState
@@ -273,6 +275,7 @@ internal data class HerdrState(
     val actionPending: Long? = null,
     val actionError: UiText? = null,
     val hostKeyPrompt: HostKeyPrompt? = null,
+    val security: SshSecurity? = null,
     val recovering: Boolean = false,
     val stoppedByService: Boolean = false,
     val coreInventory: HerdrCoreInventory? = null,
@@ -562,7 +565,7 @@ internal class HerdrController(
                     if (result == null) {
                         connectJob?.cancelAndJoin()
                         closeNative()
-                        mutableState.value = mutableState.value.copy(connected = false, busy = false,
+                        mutableState.value = mutableState.value.copy(connected = false, security = null, busy = false,
                             snapshotTarget = null, status = uiText(R.string.herdr_recovery_failed))
                     }
                 } else mutableState.value = mutableState.value.copy(status = uiText(R.string.status_connected))
@@ -571,7 +574,7 @@ internal class HerdrController(
             } catch (_: Exception) {
                 connectJob?.cancelAndJoin()
                 closeNative()
-                mutableState.value = mutableState.value.copy(connected = false, busy = false,
+                mutableState.value = mutableState.value.copy(connected = false, security = null, busy = false,
                     snapshotTarget = null, status = uiText(R.string.herdr_recovery_failed))
             } finally {
                 if (serial == recoverySerial) {
@@ -626,7 +629,7 @@ internal class HerdrController(
         // Clear the old picker's/terminal's readiness before cleanup suspends.
         // Otherwise a rapid selection can target the session being retired.
         val connecting = if (preservePresentation) mutableState.value.copy(status = uiText(R.string.herdr_restoring),
-            busy = true, connected = false, recovering = true, snapshotTarget = null, actionPending = null, actionError = null,
+            busy = true, connected = false, security = null, recovering = true, snapshotTarget = null, actionPending = null, actionError = null,
             hostKeyPrompt = null, coreInventory = null)
         else HerdrState(status = uiText(R.string.terminal_status_dialing, config.endpoint), busy = true, sessionName = sessionName,
             corePinScope = if (core) herdrVisitIdentity(config, hostIdentity, executable, "pins", "core") else "")
@@ -642,13 +645,12 @@ internal class HerdrController(
                 if (sessionName == null) finishVisit()
                 else if (!core) admit(config, executable, sessionName)
                 val expected = knownHosts.fingerprint(config)
-                val start = withContext(Dispatchers.IO) {
-                    val request = config.request(expected, columns, rows, theme)
+                created = startSshSession(app, config, tailnet, expected) { base ->
+                    val request = base.withTerminal(columns, rows, theme)
                     if (core) NativeSession.prepareHerdrCore(request, executable)
                     else NativeSession.prepareHerdr(request, executable, sessionName,
                         improveTextContrast = improveTextContrast, focused = presented)
                 }
-                created = startRemoteSession(config, tailnet, start)
                 coroutineContext.ensureActive()
                 val active = checkNotNull(created)
                 session = active
@@ -676,7 +678,7 @@ internal class HerdrController(
                                 mutableState.value = mutableState.value.copy(
                                     status = if (creatingCore) uiText(R.string.herdr_core_create_unknown)
                                         else uiText(R.string.terminal_status_failed),
-                                    busy = false, connected = false, snapshotTarget = null,
+                                    busy = false, connected = false, security = null, snapshotTarget = null,
                                 )
                                 val probe = healthProbe?.second
                                 closeNative()
@@ -739,7 +741,7 @@ internal class HerdrController(
                 mutableState.value = HerdrState(status = uiText(R.string.pro_herdr_limit), sessionName = sessionName)
             } catch (error: Exception) {
                 if (connectionGeneration == generation) {
-                    mutableState.value = HerdrState(status = error.message?.asUiText() ?: uiText(R.string.terminal_status_start_failed), sessionName = sessionName)
+                    mutableState.value = HerdrState(status = error.sshStartError(R.string.terminal_status_start_failed), sessionName = sessionName)
                 }
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) { created?.close() }
@@ -770,7 +772,7 @@ internal class HerdrController(
         if (session !== active) return
         coreFailure = error
         mutableState.value = mutableState.value.copy(
-            status = error, busy = false, connected = false, choosingSession = false,
+            status = error, busy = false, connected = false, security = null, choosingSession = false,
             coreInventory = null, snapshotTarget = null,
         )
         active.requestClose()
@@ -1037,6 +1039,12 @@ internal class HerdrController(
                 withContext(Dispatchers.Main.immediate) {
                     if (session !== active || connectionGeneration != generation || coreFailure != null) return@withContext
                     when (event.type) {
+                        "authenticated", "ssh_security_changed" -> {
+                            val current = mutableState.value
+                            mutableState.value = current.copy(security = if (event.type == "authenticated")
+                                SshSecurity.authenticated(active.id, event.payload)
+                            else current.security?.rekey(active.id, event.payload))
+                        }
                         "herdr_core_inventory" -> if (core) publishCoreInventory(active, inventory)
                         "herdr_core_upload_result" -> if (core) event.payload?.let(uploads::complete)
                         "herdr_core_status", "herdr_tui_status" -> {
@@ -1122,7 +1130,7 @@ internal class HerdrController(
                         "host_key_unknown", "host_key_changed" -> event.fingerprint?.let { fingerprint ->
                             mutableState.value = mutableState.value.copy(
                                 status = uiText(if (event.type == "host_key_changed") R.string.host_key_changed_warning else R.string.host_key_confirmation),
-                                busy = false, connected = false,
+                                busy = false, connected = false, security = null,
                                 hostKeyPrompt = HostKeyPrompt(fingerprint, event.algorithm, event.expectedFingerprint),
                             )
                         }
@@ -1133,7 +1141,7 @@ internal class HerdrController(
                                 core && event.category == "timeout" -> uiText(R.string.herdr_core_timeout)
                                 else -> event.message?.asUiText() ?: uiText(R.string.terminal_status_closed)
                             },
-                            busy = false, connected = false, choosingSession = false, coreInventory = null,
+                            busy = false, connected = false, security = null, choosingSession = false, coreInventory = null,
                             snapshotTarget = null, actionPending = null,
                         ) }
                     }
@@ -1149,7 +1157,7 @@ internal class HerdrController(
                     uploads.disconnected()
                     pendingCore = null
                     if (mutableState.value.connected) mutableState.value = mutableState.value.copy(
-                        connected = false, busy = false, snapshotTarget = null, actionPending = null,
+                        connected = false, security = null, busy = false, snapshotTarget = null, actionPending = null,
                         status = uiText(R.string.terminal_status_failed))
                     healthProbe?.second?.complete(false)
                     inputDispatcher.also { inputDispatcher = null }

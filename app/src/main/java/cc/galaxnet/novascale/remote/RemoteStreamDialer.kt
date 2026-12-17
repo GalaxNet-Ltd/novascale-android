@@ -5,7 +5,16 @@
  */
 package cc.galaxnet.novascale.remote
 
+import android.content.Context
 import android.os.ParcelFileDescriptor
+import androidx.annotation.StringRes
+import cc.galaxnet.novascale.R
+import cc.galaxnet.novascale.nativecore.NativeSession
+import cc.galaxnet.novascale.nativecore.NativeSessionRequest
+import cc.galaxnet.novascale.sshCompressionPreference
+import cc.galaxnet.novascale.ui.UiText
+import cc.galaxnet.novascale.ui.asUiText
+import cc.galaxnet.novascale.ui.uiText
 import cc.galaxnet.novascale.core.TailnetBackend
 import cc.galaxnet.novascale.core.TailnetDestination
 import java.net.InetSocketAddress
@@ -17,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -31,6 +41,47 @@ internal suspend fun <T : AutoCloseable> startRemoteSession(
     config: RemoteConnectionConfig,
     tailnet: TailnetBackend,
     start: (Int) -> T,
+): T = withRemoteDescriptor(config, tailnet) { descriptor, _ -> start(descriptor.detachFd()) }
+
+internal fun Exception.sshStartError(@StringRes fallback: Int): UiText =
+    if (this is SshKeyUnavailableException) uiText(R.string.ssh_saved_key_unavailable)
+    else message?.asUiText() ?: uiText(fallback)
+
+/** Only decrypt a saved key once the socket is ready, before relinquishing the file descriptor. */
+internal suspend fun startSshSession(
+    context: Context,
+    config: RemoteConnectionConfig,
+    tailnet: TailnetBackend,
+    expectedHostKey: String?,
+    prepare: (NativeSessionRequest) -> NativeSession.PreparedStart,
+): NativeSession {
+    // Snapshot the global setting before dialing, including retries and separate uploads.
+    val start = withContext(Dispatchers.IO) {
+        prepare(config.request(expectedHostKey, compression = context.sshCompressionPreference().first()))
+    }
+    val ref = config.savedKey?.takeIf { config.authenticationKind == AuthenticationKind.PRIVATE_KEY }
+        ?: return startRemoteSession(config, tailnet, start::invoke)
+    val keys = SshKeyRepository.get(context)
+    withContext(Dispatchers.IO) { keys.requireAvailable(ref) }
+    return withRemoteDescriptor(config, tailnet) { descriptor, job ->
+        keys.withKey(ref) { bytes ->
+            job?.ensureActive()
+            val session = start.startManaged(descriptor.detachFd(), bytes)
+            try {
+                session.watchPendingKey(keys.onDeletion(ref, session::requestClose))
+                session
+            } catch (failure: Throwable) {
+                session.close()
+                throw failure
+            }
+        }
+    }
+}
+
+private suspend fun <T : AutoCloseable> withRemoteDescriptor(
+    config: RemoteConnectionConfig,
+    tailnet: TailnetBackend,
+    start: (ParcelFileDescriptor, Job?) -> T,
 ): T {
     var created: T? = null
     val callerJob = currentCoroutineContext()[Job]
@@ -44,7 +95,7 @@ internal suspend fun <T : AutoCloseable> startRemoteSession(
                 // Check the original job, since this small ownership-transfer
                 // block is intentionally noncancellable.
                 callerJob?.ensureActive()
-                created = start(it.detachFd())
+                created = start(it, callerJob)
             }
         }
         currentCoroutineContext().ensureActive()

@@ -10,7 +10,7 @@ import cc.galaxnet.novascale.core.TailnetBackend
 import cc.galaxnet.novascale.nativecore.NativeEvent
 import cc.galaxnet.novascale.nativecore.NativeSession
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
-import cc.galaxnet.novascale.remote.startRemoteSession
+import cc.galaxnet.novascale.remote.startSshSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -23,6 +23,7 @@ internal class SftpUploadRejected : Exception()
 
 /** Consumes a staged descriptor. Only the separate, host-pinned SFTP connection is closed here. */
 internal suspend fun uploadTerminalSftpFile(
+    context: android.content.Context,
     config: RemoteConnectionConfig,
     tailnet: TailnetBackend,
     fingerprint: String,
@@ -35,8 +36,9 @@ internal suspend fun uploadTerminalSftpFile(
         require(fingerprint.startsWith("SHA256:"))
         require(validUploadFileName(name))
         require(size in 0L..SFTP_FILE_LIMIT.toLong() && descriptor.statSize == size)
-        val start = NativeSession.prepareTerminalTransfer(config.request(fingerprint), name, size)
-        startRemoteSession(config, tailnet, start).use { session ->
+        startSshSession(context, config, tailnet, fingerprint) { request ->
+            NativeSession.prepareTerminalTransfer(request, name, size)
+        }.use { session ->
             session.awaitTransferEvent("sftp_ready")
             // Revalidate the attachment after authentication. Keep the final check and the
             // nonblocking JNI handoff together on Main so UI navigation cannot interleave.
@@ -62,7 +64,7 @@ private suspend fun NativeSession.awaitTransferEvent(expected: String): NativeEv
         val event = pollEvent(100) ?: continue
         when (event.type) {
             expected -> return event
-            "connected", "authenticated" -> continue
+            "connected", "authenticated", "ssh_security_changed" -> continue
             // This connection must never independently prompt for or accept a different host key.
             else -> error("Herdr transfer was not confirmed")
         }

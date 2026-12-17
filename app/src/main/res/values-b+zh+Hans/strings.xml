@@ -129,8 +129,6 @@
     <string name="ssh_hide_passphrase">隐藏密钥口令</string>
     <string name="ssh_settings_remove_failed">无法移除已保存的 SSH 设置。</string>
     <string name="label_password">密码</string>
-    <string name="label_openssh_private_key">OpenSSH 私钥</string>
-    <string name="private_key_storage_description">保存的配置使用受 Android Keystore 保护的密钥加密。</string>
     <string name="label_key_passphrase">密钥口令（可选）</string>
     <string name="host_key_changed_title">SSH 主机密钥已更改</string>
     <string name="trust_host_key_title">信任 SSH 主机密钥？</string>
@@ -144,7 +142,6 @@
     <string name="validation_port">端口必须介于 1 和 65535 之间</string>
     <string name="validation_username">请输入 SSH 用户名</string>
     <string name="validation_password">请输入 SSH 密码</string>
-    <string name="validation_private_key">请粘贴 OpenSSH 私钥</string>
     <string name="host_key_not_trusted">服务器主机密钥未被信任。</string>
     <string name="host_key_changed_warning">警告：此主机密钥与保存的指纹不同。</string>
     <string name="host_key_confirmation">请确认此服务器的 SSH 主机密钥。</string>

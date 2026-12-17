@@ -69,28 +69,29 @@ internal fun TraditionalHostEditSheet(
     var name by remember(host) { mutableStateOf(host?.name.orEmpty()) }
     var config by remember(host) { mutableStateOf(RemoteConnectionConfig(username = "root", authenticationKind = AuthenticationKind.PASSWORD, transport = SshTransport.DIRECT)) }
     var loaded by remember(host) { mutableStateOf(host == null) }
-    var error by remember(host) { mutableStateOf(false) }
+    var error by remember(host) { mutableStateOf<Int?>(null) }
     var saving by remember(host) { mutableStateOf(false) }
     LaunchedEffect(host) {
         if (host != null) {
             try {
                 val saved = repository.load(host)
-                if (saved == null) error = true else config = saved
+                if (saved == null) error = R.string.traditional_host_load_error else config = saved
                 loaded = true // Missing credentials can be replaced from this form.
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error = true }
+            catch (_: Exception) { error = R.string.traditional_host_load_error }
         }
     }
     fun save() {
         if (!loaded || saving) return
-        if (name.isBlank() || config.validate() != null) { error = true; return }
+        if (name.isBlank() || config.validate() != null) { error = R.string.traditional_host_save_error; return }
         saving = true
         val draft = config
         val hostName = name
         scope.launch {
             try { onSaved(repository.save(host, hostName, draft)) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error = true }
+            catch (_: SshKeyUnavailableException) { error = R.string.ssh_saved_key_unavailable }
+            catch (_: Exception) { error = R.string.traditional_host_save_error }
             finally { saving = false }
         }
     }
@@ -100,7 +101,8 @@ internal fun TraditionalHostEditSheet(
         saveEnabled = loaded && name.isNotBlank() && config.validate() == null,
         onDismiss = onDismiss,
         onSave = ::save,
-        error = if (error) stringResource(R.string.traditional_host_save_error) else null,
+        secure = config.showsSecretInput,
+        error = error?.let { stringResource(it) },
     ) {
         OutlinedTextField(name, { name = it.take(128) }, Modifier.fillMaxWidth(), enabled = loaded && !saving,
             singleLine = true, label = { Text(stringResource(R.string.traditional_host_name)) })
@@ -113,7 +115,7 @@ internal fun TraditionalHostEditSheet(
         }
         Text(stringResource(if (config.transport == SshTransport.DIRECT) R.string.traditional_direct_help else R.string.traditional_tailnet_help),
             style = MaterialTheme.typography.bodySmall)
-        RemoteConnectionForm(config, { config = it }, emptyList(), loaded && !saving)
+        RemoteConnectionForm(config, { config = it; error = null }, emptyList(), loaded && !saving)
     }
 }
 

@@ -139,8 +139,6 @@
     <string name="ssh_hide_passphrase">Hide key passphrase</string>
     <string name="ssh_settings_remove_failed">Could not remove saved SSH settings.</string>
     <string name="label_password">Password</string>
-    <string name="label_openssh_private_key">OpenSSH private key</string>
-    <string name="private_key_storage_description">Saved profiles are encrypted with an Android Keystore-protected key.</string>
     <string name="label_key_passphrase">Key passphrase (optional)</string>
     <string name="host_key_changed_title">SSH host key changed</string>
     <string name="trust_host_key_title">Trust SSH host key?</string>
@@ -154,7 +152,6 @@
     <string name="validation_port">Port must be between 1 and 65535</string>
     <string name="validation_username">Enter the SSH username</string>
     <string name="validation_password">Enter the SSH password</string>
-    <string name="validation_private_key">Paste an OpenSSH private key</string>
     <string name="host_key_not_trusted">The server host key was not trusted.</string>
     <string name="host_key_changed_warning">Warning: this host key differs from the saved fingerprint.</string>
     <string name="host_key_confirmation">Confirm this server\'s SSH host key.</string>

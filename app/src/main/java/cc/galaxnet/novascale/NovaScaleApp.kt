@@ -135,6 +135,8 @@ import cc.galaxnet.novascale.nativecore.ghosttyTerminalProbe
 import cc.galaxnet.novascale.nativecore.rustCoreBuildInfo
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.remote.RemoteConnectionForm
+import cc.galaxnet.novascale.remote.SshKeysScreen
+import cc.galaxnet.novascale.remote.SshKeyUnavailableException
 import cc.galaxnet.novascale.remote.SshProfileStore
 import cc.galaxnet.novascale.remote.TraditionalHost
 import cc.galaxnet.novascale.remote.TraditionalHostRepository
@@ -237,6 +239,7 @@ internal sealed interface AppDestination : AppRoute {
     ) : AppDestination
     data class Files(val peer: TailnetPeer) : AppDestination
     data class Herdr(val peer: TailnetPeer, val controllerKey: String, val core: Boolean = false) : AppDestination
+    data object SshKeys : AppDestination
     data object TerminalSettings : AppDestination
     data object ProxySettings : AppDestination
     data object FilePreviewSettings : AppDestination
@@ -841,6 +844,7 @@ internal fun NovaScaleApp(
                         onTailnetDetails = { navigation.open(AppDestination.Tailnets) },
                         onVersions = { navigation.open(AppDestination.Versions) },
                         onReplayOnboarding = { replayOnboarding = true },
+                        onSshKeys = { navigation.open(AppDestination.SshKeys) },
                         onTerminalSettings = { navigation.open(AppDestination.TerminalSettings) },
                         filePreviewSettings = filePreviewSettings,
                         onFilePreviewSettings = { navigation.open(AppDestination.FilePreviewSettings) },
@@ -976,6 +980,7 @@ internal fun NovaScaleApp(
                         settings = terminalSettingsState.settings,
                         theme = terminalSettingsState.selectedTheme,
                         onKeyOrder = terminalSettingsViewModel::setKeyOrder,
+                        onEditSshSettings = { navigation.open(SshEditor.Traditional(current.host)) },
                         onDetach = { navigation.open(AppDestination.TraditionalHostDetail(current.host)) },
                         onClose = {
                             herdrControllers.remove(current.controllerKey)?.controller?.close()
@@ -983,7 +988,7 @@ internal fun NovaScaleApp(
                         },
                     )
                 }
-                is AppDestination.Herdr -> {
+                is AppDestination.Herdr -> key(sshRevision) {
                     val controller = remember(current.controllerKey) {
                         herdrControllers.getOrPut(current.controllerKey) {
                             val app = context.applicationContext as NovaScaleApplication
@@ -998,6 +1003,10 @@ internal fun NovaScaleApp(
                         settings = terminalSettingsState.settings,
                         theme = terminalSettingsState.selectedTheme,
                         onKeyOrder = terminalSettingsViewModel::setKeyOrder,
+                        onEditSshSettings = {
+                            navigation.open(SshEditor.Tailnet(current.peer,
+                                if (current.core) PendingHostAction.HERDR_CORE else PendingHostAction.HERDR))
+                        },
                         onDetach = { navigation.open(AppDestination.Host(current.peer)) },
                         onClose = {
                             herdrControllers.remove(current.controllerKey)?.controller?.close()
@@ -1040,6 +1049,7 @@ internal fun NovaScaleApp(
                     onContentFullScreen = { sftpContentFullScreen = it },
                     onEditSshSettings = { navigation.open(SshEditor.Tailnet(current.peer)) },
                 ) }
+                AppDestination.SshKeys -> SshKeysScreen()
                 AppDestination.TerminalSettings -> TerminalSettingsScreen(
                     state = terminalSettingsState,
                     onTheme = terminalSettingsViewModel::selectTheme,
@@ -2066,10 +2076,13 @@ internal fun SshSettingsSheet(
             try {
                 withContext(Dispatchers.IO) {
                     if (remove) store.removeDurably(hostId)
-                    else store.writeEncryptedDurably(hostId, store.encrypt(draft))
+                    else store.saveDurably(hostId, draft)
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
+            } catch (_: SshKeyUnavailableException) {
+                error = uiText(R.string.ssh_saved_key_unavailable)
+                return@launch
             } catch (_: Exception) {
                 error = uiText(if (remove) R.string.ssh_settings_remove_failed else R.string.ssh_settings_save_failed)
                 return@launch
@@ -2092,6 +2105,7 @@ internal fun SshSettingsSheet(
         title = stringResource(R.string.feature_ssh_settings),
         saving = saving,
         saveEnabled = loaded,
+        secure = config.showsSecretInput,
         onDismiss = onDismiss,
         onSave = { persist(remove = false) },
         error = error?.asString(),
@@ -2332,6 +2346,7 @@ private fun SettingsScreen(
     onTailnetDetails: () -> Unit,
     onVersions: () -> Unit,
     onReplayOnboarding: () -> Unit,
+    onSshKeys: () -> Unit,
     onTerminalSettings: () -> Unit,
     onFilePreviewSettings: () -> Unit,
     onProxySettings: () -> Unit,
@@ -2367,6 +2382,13 @@ private fun SettingsScreen(
             stringResource(R.string.section_terminal),
             Modifier.padding(top = NovaSpacing.sm),
         )
+        HostActionCard(
+            stringResource(R.string.ssh_keys_title),
+            stringResource(R.string.ssh_keys_summary),
+            NovaIcons.Ssh,
+            onSshKeys, iconColor = NovaTheme.colors.statusInfo,
+        )
+        SshCompressionSetting(preferences)
         HostActionCard(
             stringResource(R.string.terminal_appearance),
             terminalAppearance,
@@ -2575,6 +2597,7 @@ private fun AppDestination?.titleOrNull(): String? = when (this) {
     is AppDestination.Terminal ->
         stringResource(R.string.screen_terminal_host, peer.displayName)
     is AppDestination.Files -> stringResource(R.string.screen_files_host, peer.displayName)
+    AppDestination.SshKeys -> stringResource(R.string.ssh_keys_title)
     AppDestination.TerminalSettings -> stringResource(R.string.screen_terminal_settings)
     AppDestination.FilePreviewSettings -> stringResource(R.string.file_previews)
     AppDestination.ProxySettings -> stringResource(R.string.proxy_title)

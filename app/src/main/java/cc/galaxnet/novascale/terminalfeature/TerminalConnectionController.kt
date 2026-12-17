@@ -20,7 +20,9 @@ import cc.galaxnet.novascale.remote.HostKeyPrompt
 import cc.galaxnet.novascale.remote.KnownHostStore
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.remote.SshTransport
-import cc.galaxnet.novascale.remote.startRemoteSession
+import cc.galaxnet.novascale.remote.SshSecurity
+import cc.galaxnet.novascale.remote.sshStartError
+import cc.galaxnet.novascale.remote.startSshSession
 import cc.galaxnet.novascale.safeTerminalTitle
 import cc.galaxnet.novascale.terminalfeature.upload.TerminalUploadRoute
 import cc.galaxnet.novascale.terminalfeature.upload.TerminalUploads
@@ -55,6 +57,7 @@ internal data class TerminalConnectionState(
     val connected: Boolean = false,
     val snapshot: TerminalRenderSnapshot? = null,
     val hostKeyPrompt: HostKeyPrompt? = null,
+    val security: SshSecurity? = null,
     val shellChoices: ShellChoices? = null,
     val inputTarget: ShellInputTarget? = null,
 )
@@ -111,6 +114,7 @@ internal class TerminalConnectionController(
 ) : TerminalRuntime {
     private val clipboardEvents = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
     override val clipboardWrites: kotlinx.coroutines.flow.Flow<String> = clipboardEvents
+    private val app = context.applicationContext
     private val knownHosts = KnownHostStore(context)
     private val mutableState = MutableStateFlow(TerminalConnectionState())
     override val state: StateFlow<TerminalConnectionState> = mutableState.asStateFlow()
@@ -212,11 +216,9 @@ internal class TerminalConnectionController(
             try {
                 val expected = knownHosts.fingerprint(config)
                 val initialSize = geometry.value
-                val start = withContext(Dispatchers.IO) {
-                    val request = config.request(expected, initialSize.columns, initialSize.rows, terminalTheme)
-                    NativeSession.prepareSsh(request.copy(shellOptions = options))
+                val session = startSshSession(app, config, tailnet, expected) { request ->
+                    NativeSession.prepareSsh(request.withTerminal(initialSize.columns, initialSize.rows, terminalTheme, options))
                 }
-                val session = startRemoteSession(config, tailnet, start)
                 nativeSession = session
                 connectionFingerprint = expected
                 // One writer per session preserves keyboard resize order. StateFlow
@@ -256,8 +258,7 @@ internal class TerminalConnectionController(
                 ensureActive()
                 recovering = false
                 mutableState.value = TerminalConnectionState(
-                    status = error.message?.asUiText()
-                        ?: uiText(R.string.terminal_status_start_failed),
+                    status = error.sshStartError(R.string.terminal_status_start_failed),
                     snapshot = previous,
                 )
             }
@@ -414,7 +415,11 @@ internal class TerminalConnectionController(
             val event = session.pollEvent(750) ?: continue
             when (event.type) {
                 "authenticated" -> update(session) {
-                    it.copy(status = uiText(R.string.terminal_status_authenticated))
+                    it.copy(status = uiText(R.string.terminal_status_authenticated),
+                        security = SshSecurity.authenticated(session.id, event.payload))
+                }
+                "ssh_security_changed" -> update(session) {
+                    it.copy(security = it.security?.rekey(session.id, event.payload))
                 }
                 "shell_choices" -> {
                     val choices = ShellChoices.parse(event.payload)
@@ -578,7 +583,7 @@ internal class TerminalConnectionController(
                     nativeSession = null
                     stopDisplayUpdates()
                     eventJob = null
-                    mutableState.value = block(mutableState.value).copy(shellChoices = null, inputTarget = null)
+                    mutableState.value = block(mutableState.value).copy(shellChoices = null, inputTarget = null, security = null)
                     if (shellExited && wasConnected) onExited?.invoke()
                     // One immediate attempt on confirmed loss while displayed. A failed dial,
                     // rejected trust prompt or repeatedly dropped replacement cannot loop.
@@ -619,6 +624,7 @@ internal class TerminalConnectionController(
         nativeSession = null
         mutableState.value = mutableState.value.copy(
             status = uiText(R.string.terminal_status_disconnected),
+            security = null,
             inputTarget = null,
             hostKeyPrompt = null,
             shellChoices = null,

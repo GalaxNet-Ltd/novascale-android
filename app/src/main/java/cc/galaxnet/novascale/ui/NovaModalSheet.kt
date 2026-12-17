@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.SecureFlagPolicy
 
 /** A bounded large sheet keeps the backdrop and its fixed actions visible. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -21,11 +22,15 @@ internal fun NovaModalSheet(
     gesturesEnabled: Boolean = true,
     dismissEnabled: Boolean = true,
     confirmDismiss: () -> Boolean = { true },
+    secure: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val canDismiss by rememberUpdatedState { dismissEnabled && confirmDismiss() }
     val sheetHeight = LocalConfiguration.current.screenHeightDp.dp * .9f
     ModalBottomSheet(onDismissRequest = { if (canDismiss()) onDismiss() },
+        properties = ModalBottomSheetProperties(
+            securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
+        ),
         sheetGesturesEnabled = gesturesEnabled,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
             confirmValueChange = { it != SheetValue.Hidden || canDismiss() }),

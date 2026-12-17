@@ -92,6 +92,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.viewinterop.AndroidView
 import cc.galaxnet.novascale.R
+import cc.galaxnet.novascale.remote.SshSecurityIndicator
+import cc.galaxnet.novascale.remote.SshSecurityMenuItem
+import cc.galaxnet.novascale.remote.rememberSshSecuritySheet
 import cc.galaxnet.novascale.core.TailnetBackend
 import cc.galaxnet.novascale.core.TailnetState
 import cc.galaxnet.novascale.remote.HostKeyConfirmationDialog
@@ -192,7 +195,7 @@ internal fun SftpContent(
             )
         }
         state.editingPath != null -> SftpEditor(state, model, handleBack = initialLink == null)
-        else -> SftpBrowser(state, model, previewSettings)
+        else -> SftpBrowser(state, model, previewSettings, initialConfig.endpoint)
     }
 }
 
@@ -263,10 +266,12 @@ private fun SftpBrowser(
     state: SftpConnectionState,
     model: SftpViewModel,
     previewSettings: FilePreviewSettings,
+    host: String,
 ) {
     val clipboard = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
     var actionsExpanded by remember { mutableStateOf(false) }
+    val showSecurity = rememberSshSecuritySheet(state.security, host)
     var searchVisible by rememberSaveable { mutableStateOf(false) }
     var sortDialogVisible by remember { mutableStateOf(false) }
     var createKind by remember { mutableStateOf<CreateKind?>(null) }
@@ -417,13 +422,16 @@ private fun SftpBrowser(
                         model.list(it)
                     },
                 )
-                Text(
-                    text = state.status.asString(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NovaTheme.colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SshSecurityIndicator(state.security)
+                    Text(
+                        text = state.status.asString(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NovaTheme.colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             IconButton(
                 onClick = {
@@ -486,6 +494,10 @@ private fun SftpBrowser(
                         },
                     )
                     HorizontalDivider()
+                    SshSecurityMenuItem(state.security) {
+                        actionsExpanded = false
+                        showSecurity()
+                    }
                     DropdownMenuItem(
                         text = {
                             Text(stringResource(

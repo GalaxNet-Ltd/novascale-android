@@ -44,7 +44,7 @@ internal object TraditionalHostChecks {
             val pendingConfig = updatedConfig.copy(host = "pending.invalid", password = "pending-" + UUID.randomUUID())
             val profileStore = SshProfileStore(context)
             withContext(Dispatchers.IO) {
-                repository.database.hosts().save(TraditionalHostEntity(host.id, "Pending fixture", profileStore.encrypt(pendingConfig), false))
+                repository.database.hosts().save(TraditionalHostEntity(host.id, "Pending fixture", profileStore.encrypt(host.id, pendingConfig), false))
             }
             check(repository.load(host) == pendingConfig) { "Interrupted save was not replayed" }
             withContext(Dispatchers.IO) {

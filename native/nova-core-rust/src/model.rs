@@ -25,6 +25,8 @@ pub struct StartRequest {
     #[serde(default)]
     pub terminal_theme: Option<TerminalThemeConfig>,
     pub authentication: Authentication,
+    #[serde(default = "default_enabled")]
+    pub compression: bool,
     #[serde(default)]
     pub shell_options: Option<ShellOptions>,
     #[serde(default)]
@@ -126,8 +128,8 @@ impl TerminalThemeConfig {
     }
 }
 
-#[derive(Debug, Deserialize, Zeroize, ZeroizeOnDrop)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Authentication {
     None,
     Password {
@@ -138,6 +140,18 @@ pub enum Authentication {
         #[serde(default)]
         passphrase: Option<String>,
     },
+    ManagedKey {
+        fingerprint: String,
+        // Only the dedicated byte array argument can supply these bytes.
+        #[serde(skip)]
+        private_key: Vec<u8>,
+    },
+}
+
+impl std::fmt::Debug for Authentication {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Authentication([redacted])")
+    }
 }
 
 #[derive(Debug, Deserialize)]

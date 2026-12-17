@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_compression">SSH 压缩</string>
+    <string name="ssh_compression_detail">在服务器支持时减少流量消耗。适用于所有主机新建的终端、文件和 Herdr 连接，登录成功后生效。</string>
+    <string name="ssh_security_title">连接安全性</string>
+    <string name="ssh_security_pqc">混合后量子交换 (PQC)</string>
+    <string name="ssh_security_hybrid">混合后量子密钥交换</string>
+    <string name="ssh_security_classical">传统密钥交换</string>
+    <string name="ssh_security_unknown">密钥交换类型未确认</string>
+    <string name="ssh_security_hybrid_help">SSH 结合后量子算法和传统算法生成当前流量密钥。服务器身份和登录凭据单独验证。</string>
+    <string name="ssh_security_classical_help">SSH 流量已加密。本次密钥交换仅使用传统算法。如需混合密钥交换，请检查 SSH 服务器版本和配置。</string>
+    <string name="ssh_security_unknown_help">无法确认本次 SSH 连接使用的密钥交换类型。</string>
+    <string name="ssh_security_kex">当前密钥交换</string>
+    <string name="ssh_security_initial">初始密钥交换</string>
+    <string name="ssh_security_host">主机密钥算法</string>
+    <string name="ssh_security_fingerprint">已验证的主机指纹</string>
+    <string name="ssh_security_cipher">加密算法</string>
+    <string name="ssh_security_integrity">完整性保护</string>
+    <string name="ssh_security_compression">压缩</string>
+    <string name="ssh_security_strict">严格密钥交换</string>
+    <string name="ssh_security_enabled">已启用</string>
+    <string name="ssh_security_disabled">未协商</string>
+    <string name="ssh_security_rekeys">重新交换密钥次数</string>
+    <string name="ssh_security_no_value">不可用</string>
+    <string name="ssh_security_directions">发送 · %1$s\n接收 · %2$s</string>
+    <string name="ssh_saved_key_unavailable">此 SSH 密钥不可用。请在 SSH 设置中选择其他密钥。</string>
+</resources>

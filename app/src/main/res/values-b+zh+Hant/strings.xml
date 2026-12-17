@@ -129,8 +129,6 @@
     <string name="ssh_hide_passphrase">隱藏金鑰密語</string>
     <string name="ssh_settings_remove_failed">無法移除已儲存的 SSH 設定。</string>
     <string name="label_password">密碼</string>
-    <string name="label_openssh_private_key">OpenSSH 私鑰</string>
-    <string name="private_key_storage_description">已儲存的設定會使用受 Android Keystore 保護的金鑰加密。</string>
     <string name="label_key_passphrase">金鑰密碼（選填）</string>
     <string name="host_key_changed_title">SSH 主機金鑰已更改</string>
     <string name="trust_host_key_title">信任 SSH 主機金鑰？</string>
@@ -144,7 +142,6 @@
     <string name="validation_port">埠必須介於 1 和 65535 之間</string>
     <string name="validation_username">請輸入 SSH 使用者名稱</string>
     <string name="validation_password">請輸入 SSH 密碼</string>
-    <string name="validation_private_key">請貼上 OpenSSH 私鑰</string>
     <string name="host_key_not_trusted">伺服器主機金鑰未被信任。</string>
     <string name="host_key_changed_warning">警告：此主機金鑰與儲存的指紋不同。</string>
     <string name="host_key_confirmation">請確認此伺服器的 SSH 主機金鑰。</string>

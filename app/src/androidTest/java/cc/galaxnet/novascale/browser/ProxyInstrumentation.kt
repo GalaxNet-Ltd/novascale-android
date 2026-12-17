@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** No tailnet credentials or external network required. Exercises the installed WebView. */
 class ProxyInstrumentation : Instrumentation() {
+    private var keySuite: String? = null
     private var desktopPort: Int? = null
     private var stockDesktop: StockDesktopChecks? = null
     private var liveRetryHost = ""
@@ -76,6 +77,7 @@ class ProxyInstrumentation : Instrumentation() {
     private var alertPermission: String? = null
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        keySuite = arguments?.getString("suite")?.takeIf { it in setOf("ssh-key-storage", "ssh-key-ui", "ssh-key-live", "ssh-key-kex") }
         if (arguments?.getString("suite") == "desktop") {
             desktopPort = arguments.getString("desktopPort")?.toIntOrNull() ?: 0
             if (arguments.getString("stock") == "true") stockDesktop = StockDesktopChecks(arguments)
@@ -91,6 +93,26 @@ class ProxyInstrumentation : Instrumentation() {
     override fun onStart() {
         val result = Bundle()
         try {
+            keySuite?.let { suite ->
+                val output = StringBuilder()
+                when (suite) {
+                    "ssh-key-storage" -> SshKeyChecks.run(this)
+                    "ssh-key-kex" -> output.append(SshKeyLiveChecks.exchanges(this, sshPort, sshFingerprint))
+                    else -> {
+                        val activity = startActivitySync(Intent(targetContext, ProxyTestActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ProxyTestActivity
+                        try {
+                            if (suite == "ssh-key-ui") SshKeyUiChecks(this, activity).run()
+                            else SshKeyLiveChecks.run(this, activity, sshPort, sshPort2, sshFingerprint)
+                        } finally {
+                            runOnMainSync { activity.finish() }
+                        }
+                    }
+                }
+                result.putString("stream", output.appendLine("PASS: $suite").toString())
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             desktopPort?.let { port ->
                 val activity = startActivitySync(Intent(targetContext, ProxyTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 try {

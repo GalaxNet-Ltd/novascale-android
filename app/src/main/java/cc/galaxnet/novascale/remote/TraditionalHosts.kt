@@ -104,6 +104,16 @@ internal class TraditionalHostRepository(private val context: Context, scope: Co
         }
     }
 
+    /** Resolve journals before counting links, without opening unrelated credentials on every lookup. */
+    internal suspend fun <T> withRecoveredHostNames(action: (Map<String, String>) -> T): T = mutex.withLock {
+        var rows = database.hosts().all()
+        if (rows.any { it.pendingDelete || it.pendingCredential != null }) {
+            recover()
+            rows = database.hosts().all()
+        }
+        action(rows.associate { it.id to it.name })
+    }
+
     suspend fun save(existing: TraditionalHost?, name: String, config: RemoteConnectionConfig): TraditionalHost = withContext(Dispatchers.IO) {
         require(name.isNotBlank() && name.length <= 128 && config.validate() == null)
         mutex.withLock {
@@ -116,7 +126,7 @@ internal class TraditionalHostRepository(private val context: Context, scope: Co
             val scoped = if (config.transport == SshTransport.TAILNET) config.copy(
                 tailnetProfileId = config.tailnetProfileId ?: activeProfileId(),
             ) else config.copy(tailnetProfileId = null)
-            val encrypted = profiles.encrypt(scoped)
+            val encrypted = profiles.encrypt(host.id, scoped)
             if (existing != null) {
                 val old = profiles.load(existing.id)
                 if (old?.host != scoped.host || old.transport != scoped.transport || old.tailnetProfileId != scoped.tailnetProfileId)

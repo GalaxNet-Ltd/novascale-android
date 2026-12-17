@@ -69,7 +69,7 @@ internal object HostPinsChecks {
         val profile = "profile-$suffix"
         val peer = checkNotNull(GroupHostKey.tailnet(profile, "unavailable-node"))
         val secondPeer = checkNotNull(GroupHostKey.tailnet("other-$suffix", "unavailable-node"))
-        val pending = SshProfileStore(context).encrypt(RemoteConnectionConfig(host = "pending.invalid", username = "fixture"))
+        val pending = SshProfileStore(context).encrypt(hostId, RemoteConnectionConfig(host = "pending.invalid", username = "fixture"))
         try {
             context.openOrCreateDatabase(dbName, Context.MODE_PRIVATE, null).use { db ->
                 db.execSQL("CREATE TABLE traditional_hosts (id TEXT NOT NULL, name TEXT NOT NULL, pendingCredential TEXT, pendingDelete INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(id))")

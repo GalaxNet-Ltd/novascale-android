@@ -297,6 +297,7 @@ class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         fixture = CoreSsh(self.server)
         with paramiko.Transport(self.request) as transport:
+            transport.use_compression()
             transport.add_server_key(self.server.key)
             fixture.install(transport)
             try:

@@ -20,6 +20,8 @@ internal object NativeCore {
     }
 
     @JvmStatic external fun nativeBuildInfo(): String
+    @JvmStatic external fun nativeSshKey(algorithm: String, input: ByteArray, passphrase: ByteArray): ByteArray
+    @JvmStatic external fun nativeStartManaged(fd: Int, kind: String, request: String, privateKey: ByteArray): String
     @JvmStatic external fun nativeStartSsh(fd: Int, request: String): String
     @JvmStatic external fun nativeProbeShell(sessionId: Long, sequence: Long): Int
     @JvmStatic external fun nativeCancelShellProbe(sessionId: Long, sequence: Long)
@@ -51,7 +53,12 @@ internal sealed interface SshAuthentication {
         override fun toJson() = JSONObject().put("type", "none")
     }
 
+    data class ManagedKey(val fingerprint: String) : SshAuthentication {
+        override fun toJson() = JSONObject().put("type", "managed_key").put("fingerprint", fingerprint)
+    }
+
     data class Password(val password: String) : SshAuthentication {
+        override fun toString() = "Password(redacted)"
         override fun toJson() = JSONObject()
             .put("type", "password")
             .put("password", password)
@@ -61,6 +68,7 @@ internal sealed interface SshAuthentication {
         val privateKey: String,
         val passphrase: String? = null,
     ) : SshAuthentication {
+        override fun toString() = "PrivateKey(redacted)"
         override fun toJson() = JSONObject()
             .put("type", "private_key")
             .put("private_key", privateKey)
@@ -78,11 +86,17 @@ internal data class NativeSessionRequest(
     val rows: Int = 24,
     val terminalTheme: NativeTerminalTheme? = null,
     val shellOptions: ShellOptions? = null,
+    val compression: Boolean = true,
 ) {
+    fun withTerminal(columns: Int, rows: Int, theme: NativeTerminalTheme?, options: ShellOptions? = null) =
+        copy(columns = columns.coerceIn(20, 500), rows = rows.coerceIn(5, 300),
+            terminalTheme = theme, shellOptions = options)
+
     fun toJson(): String = JSONObject()
         .put("host", host)
         .put("username", username)
         .put("authentication", authentication.toJson())
+        .put("compression", compression)
         .put("terminal", terminal)
         .put("columns", columns)
         .put("rows", rows)
@@ -112,9 +126,24 @@ internal data class NativeTerminalTheme(
 
 internal class NativeSession private constructor(val id: Long) : AutoCloseable {
     private val snapshotDecoder = TerminalSnapshotDecoder()
+    private val pendingKey = java.util.concurrent.atomic.AtomicReference<AutoCloseable?>()
+
+    fun watchPendingKey(registration: AutoCloseable) {
+        pendingKey.set(registration)
+    }
+
+    private fun releasePendingKey() {
+        pendingKey.getAndSet(null)?.close()
+    }
+
     fun pollEvent(timeoutMs: Int = 1_000): NativeEvent? {
         val raw = NativeCore.nativePollEvent(id, timeoutMs)
-        return raw.takeIf(String::isNotEmpty)?.let(::NativeEvent)
+        val event = raw.takeIf(String::isNotEmpty)?.let(::NativeEvent) ?: return null
+        when (event.type) {
+            "authenticated", "error", "closed", "host_key_changed", "host_key_unknown",
+            "event_stream_closed" -> releasePendingKey()
+        }
+        return event
     }
 
     fun sendInput(value: ByteArray, shellEpoch: Long = 0): Boolean = send(
@@ -138,7 +167,10 @@ internal class NativeSession private constructor(val id: Long) : AutoCloseable {
     fun cancelShellProbe(sequence: Long) = NativeCore.nativeCancelShellProbe(id, sequence)
 
     /** Cancel and release an SSH shell without queueing behind a blocked PTY write. */
-    fun releaseShell() = NativeCore.nativeRelease(id)
+    fun releaseShell() {
+        releasePendingKey()
+        NativeCore.nativeRelease(id)
+    }
 
     fun selectShell(target: ShellTarget, create: Boolean = false): Boolean =
         send(target.toJson().put("type", "shell_select").put("create", create))
@@ -380,6 +412,7 @@ internal class NativeSession private constructor(val id: Long) : AutoCloseable {
     )
 
     override fun close() {
+        releasePendingKey()
         send(JSONObject().put("type", "close"))
         NativeCore.nativeRelease(id)
     }
@@ -389,6 +422,20 @@ internal class NativeSession private constructor(val id: Long) : AutoCloseable {
 
     private fun send(command: JSONObject): Boolean =
         NativeCore.nativeSendCommand(id, command.toString())
+
+    /** Captures only metadata for managed keys. All serialization precedes descriptor handoff. */
+    class PreparedStart internal constructor(private val kind: String, private val json: String) {
+        init { NativeCore.nativeBuildInfo() }
+
+        operator fun invoke(fd: Int): NativeSession = parseStart(when (kind) {
+            "ssh" -> NativeCore.nativeStartSsh(fd, json)
+            "sftp" -> NativeCore.nativeStartSftp(fd, json)
+            else -> NativeCore.nativeStartHerdr(fd, json)
+        })
+
+        fun startManaged(fd: Int, bytes: ByteArray): NativeSession =
+            parseStart(NativeCore.nativeStartManaged(fd, kind, json, bytes))
+    }
 
     companion object {
         fun startSsh(fd: Int, request: NativeSessionRequest): NativeSession =
@@ -403,43 +450,26 @@ internal class NativeSession private constructor(val id: Long) : AutoCloseable {
             return parseStart(NativeCore.nativeStartHerdr(fd, json.toString()))
         }
 
-        // Construct serialized requests and load the native library before a
-        // dialed descriptor is detached. Each returned starter transfers the
-        // descriptor into Rust immediately, with no Kotlin serialization work.
-        fun prepareSsh(request: NativeSessionRequest): (Int) -> NativeSession {
-            val json = request.toJson()
-            NativeCore.nativeBuildInfo()
-            return { fd -> parseStart(NativeCore.nativeStartSsh(fd, json)) }
-        }
+        fun prepareSsh(request: NativeSessionRequest) = PreparedStart("ssh", request.toJson())
 
-        fun prepareSftp(request: NativeSessionRequest): (Int) -> NativeSession {
-            val json = request.toJson()
-            NativeCore.nativeBuildInfo()
-            return { fd -> parseStart(NativeCore.nativeStartSftp(fd, json)) }
-        }
+        fun prepareSftp(request: NativeSessionRequest) = PreparedStart("sftp", request.toJson())
 
-        fun prepareTerminalTransfer(request: NativeSessionRequest, name: String, size: Long): (Int) -> NativeSession {
+        fun prepareTerminalTransfer(request: NativeSessionRequest, name: String, size: Long): PreparedStart {
             val transfer = JSONObject().put("name", name).put("size", size)
-            val json = JSONObject(request.toJson()).put("herdrTuiUpload", transfer).toString()
-            NativeCore.nativeBuildInfo()
-            return { fd -> parseStart(NativeCore.nativeStartSftp(fd, json)) }
+            return PreparedStart("sftp", JSONObject(request.toJson()).put("herdrTuiUpload", transfer).toString())
         }
 
         fun prepareHerdr(request: NativeSessionRequest, executable: String, sessionName: String?,
-            improveTextContrast: Boolean = true, focused: Boolean = true): (Int) -> NativeSession {
+            improveTextContrast: Boolean = true, focused: Boolean = true): PreparedStart {
             val payload = JSONObject(request.toJson()).put("herdrExecutable", executable)
                 .put("herdrImproveTextContrast", improveTextContrast).put("herdrFocused", focused)
             sessionName?.let { payload.put("herdrSessionName", it) }
-            val json = payload.toString()
-            NativeCore.nativeBuildInfo()
-            return { fd -> parseStart(NativeCore.nativeStartHerdr(fd, json)) }
+            return PreparedStart("herdr", payload.toString())
         }
 
-        fun prepareHerdrCore(request: NativeSessionRequest, executable: String): (Int) -> NativeSession {
-            val json = JSONObject(request.toJson()).put("herdrCore", true)
-                .put("herdrExecutable", executable).toString()
-            NativeCore.nativeBuildInfo()
-            return { fd -> parseStart(NativeCore.nativeStartHerdr(fd, json)) }
+        fun prepareHerdrCore(request: NativeSessionRequest, executable: String): PreparedStart {
+            val payload = JSONObject(request.toJson()).put("herdrCore", true).put("herdrExecutable", executable)
+            return PreparedStart("herdr", payload.toString())
         }
 
         private fun parseStart(raw: String): NativeSession {

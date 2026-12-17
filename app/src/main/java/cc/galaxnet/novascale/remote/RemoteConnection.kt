@@ -13,7 +13,6 @@ import android.util.Base64
 import androidx.annotation.StringRes
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.nativecore.NativeSessionRequest
-import cc.galaxnet.novascale.nativecore.NativeTerminalTheme
 import cc.galaxnet.novascale.nativecore.ShellOptions
 import cc.galaxnet.novascale.nativecore.SshAuthentication
 import cc.galaxnet.novascale.ui.UiText
@@ -46,7 +45,14 @@ internal data class RemoteConnectionConfig(
     val privateKey: String = "",
     val passphrase: String = "",
     val shellOptions: ShellOptions = ShellOptions(),
+    val savedKey: SshKeyRef? = null,
 ) {
+    override fun toString() = "RemoteConnectionConfig($transport, $authenticationKind)"
+
+    val showsSecretInput: Boolean
+        get() = authenticationKind == AuthenticationKind.PASSWORD ||
+            (authenticationKind == AuthenticationKind.PRIVATE_KEY && savedKey == null && privateKey.isNotBlank())
+
     fun validate(): UiText? = when {
         host.isBlank() -> uiText(R.string.validation_choose_host)
         port.toIntOrNull() !in 1..65535 -> uiText(R.string.validation_port)
@@ -56,16 +62,16 @@ internal data class RemoteConnectionConfig(
             uiText(R.string.shell_path_invalid)
         authenticationKind == AuthenticationKind.PASSWORD && password.isEmpty() ->
             uiText(R.string.validation_password)
-        authenticationKind == AuthenticationKind.PRIVATE_KEY && privateKey.isBlank() ->
-            uiText(R.string.validation_private_key)
+        authenticationKind == AuthenticationKind.PRIVATE_KEY && (
+            if (savedKey == null) privateKey.isBlank()
+            else privateKey.isNotEmpty() || passphrase.isNotEmpty() || password.isNotEmpty()
+        ) -> uiText(R.string.ssh_key_choose)
         else -> null
     }
 
     fun request(
         expectedHostKey: String?,
-        columns: Int = 80,
-        rows: Int = 24,
-        terminalTheme: NativeTerminalTheme? = null,
+        compression: Boolean = true,
     ) =
         NativeSessionRequest(
             host = host.trim(),
@@ -73,15 +79,15 @@ internal data class RemoteConnectionConfig(
             authentication = when (authenticationKind) {
                 AuthenticationKind.NONE -> SshAuthentication.None
                 AuthenticationKind.PASSWORD -> SshAuthentication.Password(password)
-                AuthenticationKind.PRIVATE_KEY -> SshAuthentication.PrivateKey(
+                AuthenticationKind.PRIVATE_KEY -> savedKey?.let {
+                    SshAuthentication.ManagedKey(it.fingerprint)
+                } ?: SshAuthentication.PrivateKey(
                     privateKey = privateKey,
                     passphrase = passphrase.ifEmpty { null },
                 )
             },
             expectedHostKey = expectedHostKey,
-            columns = columns.coerceIn(20, 500),
-            rows = rows.coerceIn(5, 300),
-            terminalTheme = terminalTheme,
+            compression = compression,
         )
 
     val portNumber: Int
@@ -112,52 +118,78 @@ internal class KnownHostStore(context: Context) {
 
 /** Per-host SSH settings encrypted with a non-exportable Android Keystore key. */
 internal class SshProfileStore(context: Context, private val profileId: String? = null) {
-    private val preferences = context.getSharedPreferences(scopedPreferenceName(PREFERENCES_NAME, profileId), Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val scope = scopedPreferenceName(PREFERENCES_NAME, profileId)
+    private val preferences = context.getSharedPreferences(scope, Context.MODE_PRIVATE)
 
     fun contains(hostId: String): Boolean = preferences.contains(preferenceKey(hostId))
 
     fun load(hostId: String): RemoteConnectionConfig? {
-        val encoded = preferences.getString(preferenceKey(hostId), null) ?: return null
-        return decode(encoded)?.let { config ->
+        val key = preferenceKey(hostId)
+        val encoded = preferences.getString(key, null) ?: return null
+        return decode(key, encoded)?.let { config ->
             if (profileId != null && config.transport == SshTransport.TAILNET) config.copy(tailnetProfileId = profileId) else config
         }
     }
 
-    private fun decode(encoded: String): RemoteConnectionConfig? = runCatching {
+    private fun decode(key: String, encoded: String): RemoteConnectionConfig? = runCatching {
             val parts = encoded.split(':', limit = 3)
-            require(parts.size == 3 && parts[0] == FORMAT_VERSION)
+            require(parts.size == 3 && parts[0] in setOf(LEGACY, PROFILE, LINK))
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(
                 Cipher.DECRYPT_MODE,
-                encryptionKey(),
+                encryptionKey(create = false),
                 GCMParameterSpec(GCM_TAG_BITS, Base64.decode(parts[1], Base64.NO_WRAP)),
             )
-            val document = JSONObject(
-                String(cipher.doFinal(Base64.decode(parts[2], Base64.NO_WRAP)), StandardCharsets.UTF_8),
-            )
+            if (parts[0] != LEGACY) cipher.updateAAD("${parts[0]}|$scope|$key".toByteArray())
+            val bytes = cipher.doFinal(Base64.decode(parts[2], Base64.NO_WRAP))
+            val document = try { JSONObject(String(bytes, StandardCharsets.UTF_8)) } finally { bytes.fill(0) }
+            val kind = AuthenticationKind.valueOf(document.getString("authenticationKind"))
+            val ref = if (parts[0] == LINK) {
+                require(kind == AuthenticationKind.PRIVATE_KEY)
+                require(!document.has("password") && !document.has("privateKey") && !document.has("passphrase"))
+                val id = document.getString("savedKeyId")
+                val fingerprint = document.getString("savedKeyFingerprint")
+                require(java.util.UUID.fromString(id).toString() == id && fingerprint.startsWith("SHA256:"))
+                SshKeyRef(id, fingerprint)
+            } else {
+                require(!document.has("savedKeyId") && !document.has("savedKeyFingerprint"))
+                null
+            }
             RemoteConnectionConfig(
                 host = document.optString("host"),
-                transport = runCatching { SshTransport.valueOf(document.optString("transport")) }
-                    .getOrDefault(SshTransport.TAILNET),
+                transport = SshTransport.valueOf(document.optString("transport", SshTransport.TAILNET.name)),
                 tailnetProfileId = document.optString("tailnetProfileId").takeIf { it.isNotBlank() },
                 port = document.optString("port", "22"),
                 username = document.optString("username"),
-                authenticationKind = runCatching {
-                    AuthenticationKind.valueOf(document.optString("authenticationKind"))
-                }.getOrDefault(AuthenticationKind.NONE),
+                authenticationKind = kind,
                 password = document.optString("password"),
                 privateKey = document.optString("privateKey"),
                 passphrase = document.optString("passphrase"),
                 shellOptions = ShellOptions.fromSettings(document.optJSONObject("shellOptions")),
+                savedKey = ref,
             )
         }.getOrNull()
 
-    fun save(hostId: String, config: RemoteConnectionConfig) {
-        preferences.edit().putString(preferenceKey(hostId), encrypt(config)).apply()
-    }
+    fun save(hostId: String, config: RemoteConnectionConfig) = saveDurably(hostId, config)
+
+    fun saveDurably(hostId: String, config: RemoteConnectionConfig) =
+        synchronized(SshKeyRepository.commitLock) {
+            writeEncryptedDurably(hostId, encrypt(hostId, config))
+        }
 
     /** Encrypted journal value; never store the plaintext configuration in Room. */
-    fun encrypt(config: RemoteConnectionConfig): String {
+    fun encrypt(hostId: String, config: RemoteConnectionConfig): String {
+        if (config.authenticationKind == AuthenticationKind.PRIVATE_KEY && config.savedKey != null) {
+            require(config.validate() == null)
+            SshKeyRepository.get(app).requireAvailable(config.savedKey)
+        }
+        return encode(preferenceKey(hostId), config)
+    }
+
+    private fun encode(key: String, config: RemoteConnectionConfig): String {
+        val ref = config.savedKey?.takeIf { config.authenticationKind == AuthenticationKind.PRIVATE_KEY }
+        val format = if (ref == null) PROFILE else LINK
         val document = JSONObject()
             .put("host", config.host.trim())
             .put("transport", config.transport.name)
@@ -165,18 +197,49 @@ internal class SshProfileStore(context: Context, private val profileId: String? 
             .put("port", config.port)
             .put("username", config.username.trim())
             .put("authenticationKind", config.authenticationKind.name)
-            .put("password", config.password)
-            .put("privateKey", config.privateKey)
-            .put("passphrase", config.passphrase)
             .put("shellOptions", config.shellOptions.toSettingsJson())
+        when (config.authenticationKind) {
+            AuthenticationKind.NONE -> Unit
+            AuthenticationKind.PASSWORD -> document.put("password", config.password)
+            AuthenticationKind.PRIVATE_KEY -> if (ref != null) {
+                document.put("savedKeyId", ref.id).put("savedKeyFingerprint", ref.fingerprint)
+            } else {
+                document.put("privateKey", config.privateKey).put("passphrase", config.passphrase)
+            }
+        }
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
-        val ciphertext = cipher.doFinal(document.toString().toByteArray(StandardCharsets.UTF_8))
+        cipher.init(Cipher.ENCRYPT_MODE, encryptionKey(create = true))
+        cipher.updateAAD("$format|$scope|$key".toByteArray())
+        val bytes = document.toString().toByteArray(StandardCharsets.UTF_8)
+        val ciphertext = try { cipher.doFinal(bytes) } finally { bytes.fill(0) }
         return listOf(
-            FORMAT_VERSION,
+            format,
             Base64.encodeToString(cipher.iv, Base64.NO_WRAP),
             Base64.encodeToString(ciphertext, Base64.NO_WRAP),
         ).joinToString(":")
+    }
+
+    /** The authenticated envelope type lets us skip password and inline-key records entirely. */
+    fun keyUsage(id: String, profileName: String?, hostNames: Map<String, String>): SshKeyUsage {
+        val names = hostNames.mapKeys { preferenceKey(it.key) }
+        val links = mutableMapOf<String, String>()
+        var incomplete = false
+        for ((key, encoded) in preferences.all) {
+            if (!key.startsWith("host_")) continue
+            when ((encoded as? String)?.substringBefore(':')) {
+                LEGACY, PROFILE -> continue
+                LINK -> {
+                    val config = decode(key, encoded)
+                    if (config == null) incomplete = true
+                    else if (config.savedKey?.id == id) {
+                        links["$scope/$key"] = listOfNotNull(profileName ?: names[key], config.endpoint)
+                            .joinToString(" · ")
+                    }
+                }
+                else -> incomplete = true
+            }
+        }
+        return SshKeyUsage(links, incomplete)
     }
 
     fun writeEncryptedDurably(hostId: String, encoded: String) {
@@ -200,14 +263,16 @@ internal class SshProfileStore(context: Context, private val profileId: String? 
         for ((key, value) in preferences.all) {
             if (value !is String || !key.startsWith("host_")) continue
             if (key in protectedKeys) {
-                val config = decode(value) ?: continue
+                val config = decode(key, value) ?: continue
                 if (config.transport == SshTransport.TAILNET && config.tailnetProfileId == null) {
-                    source.putString(key, encrypt(config.copy(tailnetProfileId = legacyId)))
+                    source.putString(key, encode(key, config.copy(tailnetProfileId = legacyId)))
                 }
             } else {
-                // Ciphertext is moved without exposing credentials. Unreadable values stay
-                // unreadable, confined to the original profile, and can be repaired there.
-                destination.putString(key, value)
+                // Legacy ciphertext moves unchanged. Rebind any newer record to its new scope.
+                val moved = if (value.startsWith("$LEGACY:")) value else decode(key, value)?.let {
+                    SshProfileStore(context, legacyId).encode(key, it.copy(tailnetProfileId = legacyId))
+                } ?: value
+                destination.putString(key, moved)
                 source.remove(key)
             }
         }
@@ -225,9 +290,10 @@ internal class SshProfileStore(context: Context, private val profileId: String? 
         check(remainingTrust.commit())
     }
 
-    private fun encryptionKey(): SecretKey {
+    private fun encryptionKey(create: Boolean): SecretKey = synchronized(profileKeyLock) {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return@synchronized it }
+        check(create && !keyStore.containsAlias(KEY_ALIAS))
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(
@@ -235,11 +301,12 @@ internal class SshProfileStore(context: Context, private val profileId: String? 
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setKeySize(256)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setRandomizedEncryptionRequired(true)
                 .build(),
         )
-        return generator.generateKey()
+        generator.generateKey()
     }
 
     private fun preferenceKey(hostId: String): String {
@@ -254,7 +321,10 @@ internal class SshProfileStore(context: Context, private val profileId: String? 
         const val KEY_ALIAS = "novascale_ssh_profiles_v1"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val GCM_TAG_BITS = 128
-        const val FORMAT_VERSION = "v1"
+        val profileKeyLock = Any()
+        const val LEGACY = "v1"
+        const val PROFILE = "v2"
+        const val LINK = "v2k"
     }
 }
 
