@@ -6,7 +6,7 @@ their unmodified Maven binaries. Any future library modifications must retain
 the applicable LGPL terms and be published with matching source, which may be a
 separate public fork. Application-level adapters remain in this repository.
 
-The 1.1.0 release includes the [matching editor and grammar source archive](editor-and-grammar-sources.tar.gz)
+The 1.2.0 release includes the [matching editor and grammar source archive](editor-and-grammar-sources.tar.gz)
 and [source pins](source-pins.json) in this immutable source tag. The archive's
 SHA-256 and direct download are recorded in [RELEASE.md](../../RELEASE.md).
 

@@ -6,8 +6,8 @@ This repository contains the Android application and its build instructions. The
 
 ## Release status
 
-The last tagged release is NovaScale **1.1.0 (version code 7)**. The immutable
-[`v1.1.0-play.7` tag](https://github.com/GalaxNet-Ltd/novascale-android/tree/v1.1.0-play.7)
+This tag contains NovaScale **1.2.0 (version code 50)**. The immutable
+[`v1.2.0-play.50` tag](https://github.com/GalaxNet-Ltd/novascale-android/tree/v1.2.0-play.50)
 contains the application source, dependency records and matching LGPL source
 archive. See [RELEASE.md](RELEASE.md) for the build inputs and source downloads.
 The application is distributed through [Google Play](https://play.google.com/store/apps/details?id=cc.galaxnet.novascale).
