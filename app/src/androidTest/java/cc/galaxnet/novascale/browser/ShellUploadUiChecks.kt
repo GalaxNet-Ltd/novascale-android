@@ -8,7 +8,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.SystemClock
+import android.os.UserManager
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
@@ -61,6 +63,7 @@ internal class ShellUploadUiChecks(
         }
         // The reverse port is allocated for this run. Never replace any existing trust.
         check(config.host == "127.0.0.1" && hosts.fingerprint(config) == null)
+        if (Build.VERSION.SDK_INT >= 35) checkMediaShares()
         try {
             hosts.trust(config, fingerprint)
             onMain {
@@ -98,6 +101,24 @@ internal class ShellUploadUiChecks(
         } finally {
             onMain { registry.closeGroup(key) }
             if (hosts.fingerprint(config) == fingerprint) hosts.forget(config)
+        }
+    }
+
+    private fun checkMediaShares() {
+        val modes = mutableListOf("denied", "plain")
+        if (activity.getSystemService(UserManager::class.java)?.isSystemUser == true) modes.add("qualified")
+        for (mode in modes) {
+            onMain {
+                activity.startActivity(Intent().setClassName(test.context.packageName, ShareSourceActivity::class.java.name)
+                    .putExtra("media", mode))
+            }
+            val message = activity.getString(if (mode == "denied") R.string.share_invalid else R.string.share_destination)
+            await("MediaStore share ($mode)") { find { it.text?.toString() == message } }
+            if (mode != "denied") {
+                await("MediaStore image name") { find { it.text?.startsWith("NovaScale-fixture") == true } }
+            }
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            await("return from image share") { onMain { activity.hasWindowFocus() }.takeIf { it } }
         }
     }
 

@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Process
+import android.os.UserManager
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
@@ -66,19 +68,42 @@ class IncomingShareActivity : ComponentActivity() {
         if (clip != null && clip.itemCount != 1) return null
         val item = clip?.getItemAt(0)
         if (item?.intent != null) return null
-        val uri = singleAttachment(stream, item?.uri) ?: return null
+        val clipUri = item?.uri?.let(::localMediaUri)
+        val uri = singleAttachment(stream?.let(::localMediaUri), clipUri) ?: return null
         val authority = uri.authority ?: return null
         if (uri.scheme != ContentResolver.SCHEME_CONTENT || !externalAuthority(authority, packageName)) return null
-        return uri.takeIf(::hasReadGrant)
+        return uri.takeIf { hasReadGrant(it, clipUri, source.flags) }
     }
 
-    private fun hasReadGrant(uri: Uri): Boolean {
+    // Some pickers qualify one or both copies with Android user 0. Only on
+    // that user does 0@media identify the same provider as unqualified media.
+    private fun localMediaUri(uri: Uri): Uri =
+        if (uri.encodedAuthority == "0@${MediaStore.AUTHORITY}" &&
+            getSystemService(UserManager::class.java)?.isSystemUser == true)
+            uri.buildUpon().authority(MediaStore.AUTHORITY).build()
+        else uri
+
+    private fun hasReadGrant(uri: Uri, clipUri: Uri?, flags: Int): Boolean {
         val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
         if (checkUriPermission(uri, Process.myPid(), Process.myUid(), read) != PackageManager.PERMISSION_GRANTED) return false
-        return Build.VERSION.SDK_INT < 35 ||
-            initialCaller.checkContentUriPermission(uri, read) == PackageManager.PERMISSION_GRANTED
+        if (Build.VERSION.SDK_INT < 35) return true
+        val caller = initialCaller
+        if (caller.checkContentUriPermission(uri, read) == PackageManager.PERMISSION_GRANTED) return true
+
+        // Android 16 can record a denial when it cannot query MediaProvider
+        // under the window manager lock. Android separately verifies the
+        // sender when granting the exact ClipData URI during dispatch.
+        if (!isMediaReadClip(uri.encodedAuthority, uri == clipUri, flags)) return false
+        val uid = caller.uid
+        return uid == Process.INVALID_UID ||
+            checkContentUriPermissionFull(uri, -1, uid, read) == PackageManager.PERMISSION_GRANTED
     }
 }
+
+internal fun isMediaReadClip(authority: String?, matchesClip: Boolean, flags: Int): Boolean =
+    authority == MediaStore.AUTHORITY && matchesClip &&
+        flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0 &&
+        flags and Intent.FLAG_GRANT_PREFIX_URI_PERMISSION == 0
 
 internal fun externalAuthority(authority: String, packageName: String) =
     authority.isNotBlank() && '@' !in authority && '/' !in authority &&

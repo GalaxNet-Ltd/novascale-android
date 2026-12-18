@@ -267,6 +267,14 @@ The app resolves targets from its own host stores and live controllers.
 An unstable ContentProviderClient allows reacquisition if the sender dies
 during query or open. Only opening can be retried, once, before reading.
 
+On Android 15 and later the receiver also checks the launching caller.
+Android 16 and 17 can record a denial for a readable MediaStore image when the
+window manager lock prevents a provider check. In this case require the
+exact MediaStore item in the single clip, the intent's read flag, no prefix
+flag and an explicit URI grant to NovaScale. Android checks the sender
+when granting the clip. If Android exposes the sender UID, recheck its
+access as well. Only user 0 can treat `0@media` as local `media`.
+
 The SSH tab and Herdr views bind confirmation to a live input target.
 The active viewer rechecks the connection and pane or terminal before
 paste. Herdr discovery uses the same visit admission as opening a session

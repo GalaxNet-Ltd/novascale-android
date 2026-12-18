@@ -9,9 +9,12 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
 import android.database.MatrixCursor;
+import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -20,6 +23,7 @@ import java.io.OutputStream;
 /** Runs in the separate test UID. Only fixed, inert data can leave this Activity. */
 public final class ShareSourceActivity extends Activity {
     private static final String TYPE = "application/octet-stream";
+    private Uri testImage;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -28,6 +32,9 @@ public final class ShareSourceActivity extends Activity {
             Intent send = new Intent(Intent.ACTION_SEND).setPackage(app.substring(0, app.length() - 5));
             if (getIntent().getBooleanExtra("textOnly", false)) {
                 send.setType("text/plain").putExtra(Intent.EXTRA_TEXT, "fixture text");
+            } else if (Build.VERSION.SDK_INT >= 35 && getIntent().hasExtra("media")) {
+                sendMedia(send, getIntent().getStringExtra("media"));
+                return;
             } else {
                 String path = getIntent().getBooleanExtra("small", false) ? "/small" : "/document";
                 if (getIntent().getBooleanExtra("restart", false)) {
@@ -42,6 +49,31 @@ public final class ShareSourceActivity extends Activity {
             }
             startActivity(send);
         }
+        finish();
+    }
+
+    // Use a real MediaStore row owned by this UID. A FileProvider cannot
+    // reproduce the Android 16 caller permission failure for local photos.
+    private void sendMedia(Intent send, String mode) {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Images.Media.DISPLAY_NAME, "NovaScale-fixture.png");
+        values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+        testImage = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+        try (OutputStream out = getContentResolver().openOutputStream(testImage)) {
+            Bitmap image = Bitmap.createBitmap(3, 2, Bitmap.Config.ARGB_8888);
+            if (!image.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new IOException();
+        } catch (IOException e) { throw new IllegalStateException(e); }
+        Uri stream = "qualified".equals(mode)
+                ? testImage.buildUpon().encodedAuthority("0@media").build() : testImage;
+        send.setType("image/png").putExtra(Intent.EXTRA_STREAM, stream);
+        send.setClipData(ClipData.newRawUri("Fixture", testImage));
+        if (!"denied".equals(mode)) send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(send, 1);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (testImage != null) getContentResolver().delete(testImage, null, null);
         finish();
     }
 
