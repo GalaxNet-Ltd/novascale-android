@@ -102,9 +102,12 @@ internal fun HerdrScreen(
     var terminal by remember(controller) { mutableStateOf<NovaTerminalView?>(null) }
     var initialInputView by remember(controller) { mutableStateOf<NovaTerminalView?>(null) }
     var terminalFocused by remember(controller) { mutableStateOf(false) }
+    // In Core, sessionName is a display label that can change with every OSC title update.
+    // Only the legacy TUI identifies the session by name.
+    val sessionKey = if (controller.core) state.coreTarget else state.sessionName
     // A resize can temporarily invalidate the frame. Keep the custom panel through
     // that gap, but never carry it across a session, pane or recovery boundary.
-    val panel = remember(controller, state.coreTarget, state.sessionName, state.navigation.focusedPaneId,
+    val panel = remember(controller, sessionKey, state.navigation.focusedPaneId,
         state.recovering, state.connected) { TerminalPanelState() }
     val accessoryVisible = (imeVisible || panel.active) && terminalFocused
     var displayedTarget by remember(controller) { mutableStateOf<HerdrInputTarget?>(null) }
@@ -116,8 +119,8 @@ internal fun HerdrScreen(
     var selectedSession by rememberSaveable(controller) { mutableStateOf("default") }
     var coreSection by remember(controller, state.coreTarget) { mutableStateOf<CoreSection?>(null) }
     val upload by androidx.compose.runtime.key(controller) { controller.uploads.state.collectAsStateWithLifecycle() }
-    val find = remember(controller, state.coreTarget, state.sessionName, state.connected, state.recovering) { TerminalFind() }
-    val linkHandler = androidx.compose.runtime.key(controller, state.coreTarget, state.sessionName,
+    val find = remember(controller, sessionKey, state.connected, state.recovering) { TerminalFind() }
+    val linkHandler = androidx.compose.runtime.key(controller, sessionKey,
         state.navigation.bootId, state.navigation.focusedPaneId, state.connected, state.recovering) {
         terminalLinks(terminal, linkOptions) { state.snapshotTarget?.let(controller::linkHost) }
     }

@@ -7,9 +7,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.core.content.FileProvider
 import cc.galaxnet.novascale.NovaScaleApplication
 import cc.galaxnet.novascale.R
@@ -79,11 +85,14 @@ internal object HerdrCoreUiChecks {
         try {
             knownHosts.trust(config, fingerprint)
             test.runOnMainSync {
+                activity.enableEdgeToEdge()
                 controller.discover(config, executable)
                 activity.setContent {
                     NovaScaleTheme(darkTheme = false) {
-                        if (visible.value) HerdrScreen(controller, config, TerminalSettings(), TerminalThemeCatalog.default,
-                            onDetach = { visible.value = false }, onClose = { controller.close() })
+                        Box(Modifier.fillMaxSize().systemBarsPadding()) {
+                            if (visible.value) HerdrScreen(controller, config, TerminalSettings(), TerminalThemeCatalog.default,
+                                onDetach = { visible.value = false }, onClose = { controller.close() })
+                        }
                     }
                 }
             }
@@ -94,21 +103,48 @@ internal object HerdrCoreUiChecks {
             }
             check(alerts.isEmpty())
             check(usage.state.value.reserved == 0)
-            fun row(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-                if (node == null) return null
-                if (node.text?.toString()?.split('·')?.any { it.trim() == terminal } == true) return node
-                for (i in 0 until node.childCount) row(node.getChild(i))?.let { return it }
-                return null
+            fun find(matches: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+                fun visit(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                    if (node == null) return null
+                    node.refresh()
+                    if (node.isVisibleToUser && matches(node)) return node
+                    for (i in 0 until node.childCount) visit(node.getChild(i))?.let { return it }
+                    return null
+                }
+                return visit(test.uiAutomation.focusedApplicationRoot())
             }
-            waitFor("accessible picker row") {
-                var node = row(test.uiAutomation.rootInActiveWindow)
-                while (node != null && !node.isClickable) node = node.parent
-                node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            fun click(label: String, matches: (AccessibilityNodeInfo) -> Boolean) = waitFor(label) {
+                generateSequence(find(matches)) { it.parent }.firstOrNull { it.isClickable && it.isEnabled }
+                    ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            }
+            click("accessible picker row") {
+                it.text?.toString()?.split('·')?.any { part -> part.trim() == terminal } == true
             }
             waitFor("retained terminal output") {
                 controller.state.value.let {
                     it.connected && it.snapshotTarget != null && it.snapshot?.accessibleText()?.contains("NOVA_CORE_RETAINED_713") == true
                 }
+            }
+            // An unnamed Core terminal follows the running program's OSC title.
+            // The open key panel must survive output and live header changes.
+            test.uiAutomation.withInteractiveWindows {
+                fun labeled(id: Int): (AccessibilityNodeInfo) -> Boolean {
+                    val label = activity.getString(id)
+                    return { it.contentDescription?.toString() == label || it.text?.toString() == label }
+                }
+                val specialKeys = labeled(R.string.terminal_special_keys)
+                val reorder = labeled(R.string.terminal_key_reorder)
+                click("show keyboard", labeled(R.string.herdr_keyboard))
+                click("special keys", specialKeys)
+                waitFor("open key panel") { find(reorder) != null }
+                val progress = "for i in 1 2 3; do printf '\\033]2;Build-%s\\007step %s\\n' \$i \$i; sleep 0.25; done\r"
+                waitFor("progress command") {
+                    onMain { controller.send(progress.toByteArray(), controller.state.value.snapshotTarget) }
+                }
+                waitFor("live Core title") { find { it.text?.toString() == "Build-3" } != null }
+                check(find(reorder) != null) { "Core title update reset the accessory" }
+                test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                waitFor("typing after panel dismissal") { find(specialKeys) != null && find(reorder) == null }
             }
             TerminalFindChecks(test, activity).herdr("NOVA_CORE_RETAINED_713", core = true)
             waitFor("last slot reserved") { usage.state.value.let { it.activeVisits == 1 && it.reserved == 1 && it.remaining == 0 } }

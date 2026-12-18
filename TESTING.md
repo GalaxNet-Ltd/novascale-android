@@ -314,9 +314,11 @@ The fixture starts an isolated local Core with a temporary home, socket
 and SSH credentials. It checks host-key mismatch, no-PTY discovery,
 framed inventory, shell creation, first paint, stale input rejection, switching,
 document and clipboard uploads, notification routing, resize, keyboard input
-and reconnect. It checks the PNG stored by Core and accepts only the
-explicit paste of that path followed by a clear-line gesture before the
-next fixture command.
+and reconnect. An unnamed terminal prints progress and changes its window
+title three times. The header must show the final title and the Special Keys
+panel must stay open until Back. The fixture checks the PNG stored by Core
+and accepts only the explicit paste of that path followed by a clear-line
+gesture before the next fixture command.
 The Compose picker must recover the original shell, charge only foreground
 use and reconnect with the last slot in use. On Linux, also use
 `python3 scripts/test-herdr-core.py --host --hc /path/to/hc` for two
