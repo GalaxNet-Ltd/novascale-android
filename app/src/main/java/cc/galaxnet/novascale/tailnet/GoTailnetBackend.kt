@@ -11,6 +11,7 @@ import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.core.DialedStream
 import cc.galaxnet.novascale.core.BrowserProxyEndpoint
 import cc.galaxnet.novascale.core.FailureCategory
+import cc.galaxnet.novascale.core.LocalProxyEndpoint
 import cc.galaxnet.novascale.core.LoginRequest
 import cc.galaxnet.novascale.core.TailnetBackend
 import cc.galaxnet.novascale.core.TailnetConnectionPath
@@ -30,6 +31,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -310,23 +312,41 @@ class GoTailnetBackend(context: Context) : TailnetBackend {
 
     override val currentProfileId: String? get() = activeConfiguration?.profileId
 
-    override suspend fun startLocalProxy(port: Int, username: String, password: String, realm: String): cc.galaxnet.novascale.core.LocalProxyEndpoint {
+    override suspend fun startWebViewProxy(username: String, password: String, realm: String): LocalProxyEndpoint =
+        startAuthenticatedProxy({ it.startWebViewProxy(username, password, realm) }, Node::stopWebViewProxy)
+
+    override fun stopWebViewProxy(id: String) { node?.stopWebViewProxy(id) }
+
+    override suspend fun startLocalProxy(port: Int, username: String, password: String, realm: String): LocalProxyEndpoint =
+        startAuthenticatedProxy({ it.startLocalProxy(port.toLong(), username, password, realm) }, Node::stopLocalProxy)
+
+    override fun stopLocalProxy(id: String) { node?.stopLocalProxy(id) }
+
+    private suspend fun startAuthenticatedProxy(
+        start: (Node) -> String,
+        stop: (Node, String) -> Unit,
+    ): LocalProxyEndpoint {
         val activeNode = node ?: throw TailnetBackendException(appContext.getString(R.string.error_tailnet_not_started))
+        val owner = (currentState as? TailnetState.Running)?.self?.stableNodeId
+            ?: throw TailnetBackendException(appContext.getString(R.string.error_tailnet_not_started))
+        fun isCurrent() = activeNode === node && (currentState as? TailnetState.Running)?.self?.stableNodeId == owner
         var id: String? = null
         try {
             return withContext(Dispatchers.IO) {
-                val result = JSONObject(activeNode.startLocalProxy(port.toLong(), username, password, realm))
-                id = result.getString("id")
-                cc.galaxnet.novascale.core.LocalProxyEndpoint(id!!, result.getString("address"), result.getBoolean("fallback"))
+                check(isCurrent())
+                val result = JSONObject(start(activeNode))
+                val proxyId = result.getString("id")
+                id = proxyId
+                check(isCurrent())
+                LocalProxyEndpoint(proxyId, result.getString("address"), result.getBoolean("fallback"))
             }
         } catch (error: Exception) {
-            id?.let { activeNode.stopLocalProxy(it) }
+            // Cancellation can discard a completed bind while dispatching to the caller.
+            id?.let { withContext(NonCancellable + Dispatchers.IO) { stop(activeNode, it) } }
             if (error is kotlinx.coroutines.CancellationException) throw error
             throw TailnetBackendException(appContext.getString(R.string.error_start_browser_proxy))
         }
     }
-
-    override fun stopLocalProxy(id: String) { node?.stopLocalProxy(id) }
 
     override suspend fun logout() = withContext(Dispatchers.IO) {
         try {

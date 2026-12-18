@@ -68,6 +68,7 @@ class ProxyInstrumentation : Instrumentation() {
     private var proOnly = false
     private var browserLibraryOnly = false
     private var reviewFixesOnly = false
+    private var unsupportedBrowserOnly = false
     private var sftpLinksOnly = false
     private var uiPolishOnly = false
     private var settingsUiOnly = false
@@ -88,6 +89,7 @@ class ProxyInstrumentation : Instrumentation() {
         }
         shellSessionsOnly = arguments?.getString("suite") == "ssh-shell"
         settingsUiOnly = arguments?.getString("suite") == "settings-ui"
+        unsupportedBrowserOnly = arguments?.getString("suite") == "browser-unsupported"
         herdrCoreOnly = arguments?.getString("suite") == "herdr-core"
         herdrPickersOnly = arguments?.getString("suite") == "herdr-pickers"
         herdrUploadsOnly = arguments?.getString("suite") == "herdr-uploads"
@@ -198,7 +200,14 @@ class ProxyInstrumentation : Instrumentation() {
             val activity = startActivitySync(Intent(targetContext, ProxyTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             runOnMainSync { activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
             try {
-                if (reviewFixesOnly) {
+                if (unsupportedBrowserOnly) {
+                    check(!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE))
+                    hostileApp(activity as ProxyTestActivity)
+                    checkUnsupportedBrowser(activity)
+                    result.putString("stream", "PASS: both native listeners reject other apps. Unsupported WebView blocks navigation.\n")
+                    finish(Activity.RESULT_OK, result)
+                    return
+                } else if (reviewFixesOnly) {
                     ReviewFixesChecks.run(this, activity as ProxyTestActivity)
                 } else if (sftpLinksOnly) {
                     SftpSymlinkChecks.run(this, activity as ProxyTestActivity, sshPort, sshFingerprint)
@@ -269,20 +278,54 @@ class ProxyInstrumentation : Instrumentation() {
                 } else if (mouseOnly) {
                     TerminalGestureChecks.run(this, activity)
                 } else {
-                check(WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE))
+                check(WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                    "WebView lacks proxy override. Use the browser-unsupported suite to check fail-closed behavior."
+                }
                 hostileApp(activity as ProxyTestActivity)
                 exercise(activity, "http://fixture.invalid/page", false)
                 exercise(activity, "https://fixture.invalid/page", true)
                 exercise(activity, "http://fixture.invalid/page", false, hostOpen = true)
                 }
             } finally { runOnMainSync { activity.finish() } }
-            result.putString("stream", if (reviewFixesOnly) "PASS: browser proxy disable/enable/retry/profile gating, cursor choices, destructive styles and onboarding.\n" else if (sftpLinksOnly) "PASS: real SFTP folder/file/relative/absolute/chained links, target-preserving saves, preview/download, unavailable links, rename/unlink and arrow badges.\n" else if (uiPolishOnly) "PASS: UI review captures at normal and 200% text size.\n" else if (browserLibraryOnly) "PASS: encrypted browser library, persistence, profile isolation, concurrent visits, retention and cleanup.\n" else if (sessionResumeOnly) "PASS: launcher/Recents return, recreation, independent terminal windows and explicit detach.\n" else if (terminalRegressionsOnly) "PASS: terminal viewport clipping and composed/hardware shortcuts.\n" else if (renderingOnly) "PASS: independent terminal renderer, bounded caches, pixels, composition and selection.\n" else if (proOnly) "PASS: Pro limits, concurrent group admission, tailnet migration/replacement, Room usage and debug controls; no checkout." else if (billingOnly) "PASS: native paywall, cancelled checkout, pending payment, verified unlock, restore and Room persistence; fixture store only.\n" else if (tailnetProfilesOnly) "PASS: profile migration, same-server identities, encrypted SSH/trust/proxy isolation, selection persistence and deletion recovery.\n" else if (tailnetProfilesUiOnly) "PASS: native tailnet switcher, add/rename/remove and switch cancellation.\n" else if (herdrControlsOnly) "PASS: native Herdr agent/workspace/tab controls, action targets, close cancellation and capability gating.\n" else if (herdrLiveUiOnly) "PASS: Herdr live UI input, retained detach, same-session reconnect and close cancellation.\n" else if (hostRefinementOnly) "PASS: host search, direct group filter, bulk assignment, inline group creation, retained Herdr sessions and explicit session selection.\n" else if (liveRetryHost.isNotEmpty()) "PASS: owner-host rejected wrong password then accepted saved credentials in the same runtime; saved profile unchanged.\n" else if (accessoryOnly) "PASS: compact accessory layout, modifiers, arrows and cancellation.\n" else if (sshRetryOnly) "PASS: real SSH password failure, Retry, corrected credentials in the same group/runtime and healthy reattachment.\n" else if (herdrNativeOnly) "PASS: Herdr JNI descriptor ownership, stalled-handshake cancellation, and optional controlled SSH host-key rejection.\n${HerdrNativeChecks.memorySample}\n" else if (graphicsOnly) "PASS: native Kitty RGBA/PNG/zlib/chunks, crop/scale, replacement, clear/delete/reset, alternate screen, scrollback, malformed/oversized/local-transfer rejection and Canvas pixel rendering.\n" else if (keyboardOnly) "PASS: native keyboard modes; Shift, newline, tap/drag arrows, repeat, cancellation and tab disposal; IME/hardware input.\n" else if (authOnly) "PASS: secure auth-key entry, pending/approval states, cancellation, browser handoff, connected completion.\n" else if (homeOnly) "PASS: onboarding navigation, Hosts/Sessions separation, signed-out login.\n" else if (traditionalHostOnly) "PASS: traditional host CRUD, encrypted credentials and route persistence.\n" else if (hostGroupsOnly) "PASS: host group CRUD, membership, scoping and migration.\n" else if (hostPinsOnly) "PASS: host pin membership, scoping, deletion and migration.\n" else if (hostPinsUiOnly) "PASS: pinned host UI ordering and accessible controls.\n" else if (herdrHostUiOnly) "PASS: Herdr and Desktop host actions, direct and Tailscale routes, credential isolation and setup allowance.\n" else if (hostGroupsUiOnly) "PASS: host group UI filtering and accessible assignment.\n" else if (detailsOnly) "PASS: local tailnet identity, logout transition and version details.\n" else if (insetsOnly) "PASS: SSH settings sheets, IME, masked credentials, saving, removal and dismissal.\n" else if (uiOnly) "PASS: host cards and SSH toolbar.\n" else if (mouseOnly) "PASS: native Ghostty mouse modes; confirmed tap, swipe wheel, hold-drag/cancel, two-finger right click, normal scrollback.\n" else "PASS: second-UID native proxy rejection; WebView authenticated HTTP and HTTPS CONNECT; manual Go, app navigation toggle, retained DOM/history/scroll across app sections, browser tabs, favorites, Find in Page and fullscreen cleanup; no tailnet login used.\n")
+            result.putString("stream", if (reviewFixesOnly) "PASS: browser proxy startup, retry and profile gating, cursor choices, destructive styles and onboarding.\n" else if (sftpLinksOnly) "PASS: real SFTP folder/file/relative/absolute/chained links, target-preserving saves, preview/download, unavailable links, rename/unlink and arrow badges.\n" else if (uiPolishOnly) "PASS: UI review captures at normal and 200% text size.\n" else if (browserLibraryOnly) "PASS: encrypted browser library, persistence, profile isolation, concurrent visits, retention and cleanup.\n" else if (sessionResumeOnly) "PASS: launcher/Recents return, recreation, independent terminal windows and explicit detach.\n" else if (terminalRegressionsOnly) "PASS: terminal viewport clipping and composed/hardware shortcuts.\n" else if (renderingOnly) "PASS: independent terminal renderer, bounded caches, pixels, composition and selection.\n" else if (proOnly) "PASS: Pro limits, concurrent group admission, tailnet migration/replacement, Room usage and debug controls; no checkout." else if (billingOnly) "PASS: native paywall, cancelled checkout, pending payment, verified unlock, restore and Room persistence; fixture store only.\n" else if (tailnetProfilesOnly) "PASS: profile migration, same-server identities, encrypted SSH/trust/proxy isolation, selection persistence and deletion recovery.\n" else if (tailnetProfilesUiOnly) "PASS: native tailnet switcher, add/rename/remove and switch cancellation.\n" else if (herdrControlsOnly) "PASS: native Herdr agent/workspace/tab controls, action targets, close cancellation and capability gating.\n" else if (herdrLiveUiOnly) "PASS: Herdr live UI input, retained detach, same-session reconnect and close cancellation.\n" else if (hostRefinementOnly) "PASS: host search, direct group filter, bulk assignment, inline group creation, retained Herdr sessions and explicit session selection.\n" else if (liveRetryHost.isNotEmpty()) "PASS: owner-host rejected wrong password then accepted saved credentials in the same runtime; saved profile unchanged.\n" else if (accessoryOnly) "PASS: compact accessory layout, modifiers, arrows and cancellation.\n" else if (sshRetryOnly) "PASS: real SSH password failure, Retry, corrected credentials in the same group/runtime and healthy reattachment.\n" else if (herdrNativeOnly) "PASS: Herdr JNI descriptor ownership, stalled-handshake cancellation, and optional controlled SSH host-key rejection.\n${HerdrNativeChecks.memorySample}\n" else if (graphicsOnly) "PASS: native Kitty RGBA/PNG/zlib/chunks, crop/scale, replacement, clear/delete/reset, alternate screen, scrollback, malformed/oversized/local-transfer rejection and Canvas pixel rendering.\n" else if (keyboardOnly) "PASS: native keyboard modes; Shift, newline, tap/drag arrows, repeat, cancellation and tab disposal; IME/hardware input.\n" else if (authOnly) "PASS: secure auth-key entry, pending/approval states, cancellation, browser handoff, connected completion.\n" else if (homeOnly) "PASS: onboarding navigation, Hosts/Sessions separation, signed-out login.\n" else if (traditionalHostOnly) "PASS: traditional host CRUD, encrypted credentials and route persistence.\n" else if (hostGroupsOnly) "PASS: host group CRUD, membership, scoping and migration.\n" else if (hostPinsOnly) "PASS: host pin membership, scoping, deletion and migration.\n" else if (hostPinsUiOnly) "PASS: pinned host UI ordering and accessible controls.\n" else if (herdrHostUiOnly) "PASS: Herdr and Desktop host actions, direct and Tailscale routes, credential isolation and setup allowance.\n" else if (hostGroupsUiOnly) "PASS: host group UI filtering and accessible assignment.\n" else if (detailsOnly) "PASS: local tailnet identity, logout transition and version details.\n" else if (insetsOnly) "PASS: SSH settings sheets, IME, masked credentials, saving, removal and dismissal.\n" else if (uiOnly) "PASS: host cards and SSH toolbar.\n" else if (mouseOnly) "PASS: native Ghostty mouse modes; confirmed tap, swipe wheel, hold-drag/cancel, two-finger right click, normal scrollback.\n" else "PASS: second-UID rejection on both listeners; WebView authenticated HTTP and HTTPS CONNECT; manual Go, app navigation toggle, retained DOM/history/scroll across app sections, browser tabs, favorites, Find in Page, fullscreen retention on stop/resume and revocation during stop; no tailnet login used.\n")
             finish(Activity.RESULT_OK, result)
         } catch (error: Throwable) {
             result.putString("stream", "FAIL: ${error.javaClass.simpleName}: ${error.message} at ${error.stackTrace.firstOrNull { it.className.startsWith("cc.galaxnet") } ?: error.stackTrace.firstOrNull()}\n")
             finish(Activity.RESULT_CANCELED, result)
         }
     }
+    private fun checkUnsupportedBrowser(activity: ProxyTestActivity) {
+        val url = "http://fixture.invalid/blocked"
+        val model = BrowserViewModel().apply { newTab(url); active.pendingOpen = url }
+        val session = ProxyIdentity("fixture", "device").session(
+            cc.galaxnet.novascale.core.LocalProxyEndpoint("fixture", "127.0.0.1:8080", false),
+            "browser", "fixture", "unsupported")
+        runOnMainSync {
+            activity.setContent {
+                cc.galaxnet.novascale.ui.NovaScaleTheme(darkTheme = false) {
+                    BrowserContent(session, { it === session }, model)
+                }
+            }
+        }
+        val message = targetContext.getString(cc.galaxnet.novascale.R.string.browser_proxy_unsupported)
+        val deadline = android.os.SystemClock.uptimeMillis() + 10_000
+        // Older Android text search skips Compose's virtual accessibility children.
+        fun showsWarning(node: android.view.accessibility.AccessibilityNodeInfo?): Boolean {
+            if (node == null) return false
+            if (node.text?.toString() == message) return true
+            return (0 until node.childCount).any { showsWarning(node.getChild(it)) }
+        }
+        while (!showsWarning(uiAutomation.rootInActiveWindow)) {
+            check(android.os.SystemClock.uptimeMillis() < deadline) { "Unsupported WebView warning missing" }
+            Thread.sleep(100)
+        }
+        runOnMainSync {
+            check(model.active.pendingOpen == null && model.active.requestedUrl == null && model.state.value.url == null) {
+                "Navigation escaped the unsupported WebView gate"
+            }
+        }
+    }
+
     private fun hostileApp(activity: ProxyTestActivity) {
         cc.galaxnet.novascale.tailnet.AndroidNetworkInterfaces(targetContext).publishNow()
         val directory = java.io.File(targetContext.cacheDir, "proxy-instrumentation-${System.nanoTime()}")
@@ -290,8 +333,12 @@ class ProxyInstrumentation : Instrumentation() {
         try {
             val endpoint = org.json.JSONObject(node.startLocalProxy(0, "fixture", "fixture-password-not-a-real-secret-1234", "fixture"))
             val port = endpoint.getString("address").substringAfterLast(':').toInt()
+            val browser = org.json.JSONObject(node.startWebViewProxy("browser", "browser-fixture-password-never-used-elsewhere", "browser"))
+            val browserPort = browser.getString("address").substringAfterLast(':').toInt()
+            check(browserPort != port)
             runOnMainSync {
-                activity.startActivityForResult(Intent().setClassName(context.packageName, "cc.galaxnet.novascale.browser.HostileProxyActivity").putExtra("port", port), 42)
+                activity.startActivityForResult(Intent().setClassName(context.packageName, "cc.galaxnet.novascale.browser.HostileProxyActivity")
+                    .putExtra("port", port).putExtra("browserPort", browserPort), 42)
             }
             check(activity.hostileResult.await(30, TimeUnit.SECONDS)) { "Second-app test timed out" }
             check(activity.hostilePassed) { "Second app did not receive authentication rejection" }
@@ -354,6 +401,8 @@ class ProxyInstrumentation : Instrumentation() {
             check(configured.await(10, TimeUnit.SECONDS)) { "Proxy setup timed out" }
             val session = ProxyIdentity("fixture", "different-device-id").session(
                 cc.galaxnet.novascale.core.LocalProxyEndpoint("fixture", "127.0.0.1:${listener.localPort}", false), "nova", password, realm)
+            val route = androidx.compose.runtime.mutableStateOf(if (hostOpen) null else session)
+            val routeState = kotlinx.coroutines.flow.MutableStateFlow(ProxyUiState(ProxyStatus.RUNNING, session))
             runOnMainSync {
                 if (connect) {
                     webView = createBrowserWebView(activity, session, isCurrent = { true }, changed = { _, _ -> }).apply {
@@ -363,7 +412,9 @@ class ProxyInstrumentation : Instrumentation() {
                     (activity as ProxyTestActivity).setContent {
                         cc.galaxnet.novascale.ui.NovaScaleTheme(darkTheme = false) {
                             androidx.compose.material3.Surface(Modifier.safeDrawingPadding()) {
-                                BrowserContent(session, { true }, model, visible = visible.value,
+                                BrowserContent(route.value, { routeState.value.session === it }, model, visible = visible.value,
+                                    proxyState = routeState,
+                                    access = if (route.value == null) BrowserAccess.STARTING else BrowserAccess.READY,
                                     appNavigationVisible = appNavigationVisible.value,
                                     onToggleAppNavigation = { appNavigationVisible.value = !appNavigationVisible.value }, library = library,
                                     profileId = "fixture")
@@ -371,6 +422,11 @@ class ProxyInstrumentation : Instrumentation() {
                         }
                     }
                 }
+            }
+            if (hostOpen) {
+                waitForIdleSync()
+                check(authorized.count == 1L && model.active.pendingOpen == url)
+                runOnMainSync { route.value = session }
             }
             if (!connect && !hostOpen) {
                 Thread.sleep(1500)
@@ -409,19 +465,6 @@ class ProxyInstrumentation : Instrumentation() {
                     java.io.File(targetContext.cacheDir, "browser-compose-check.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                     bitmap.recycle()
                 }
-                val exited = CountDownLatch(1)
-                runOnMainSync {
-                    fun findWebView(view: android.view.View): WebView? {
-                        if (view is WebView) return view
-                        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) findWebView(view.getChildAt(i))?.let { return it }
-                        return null
-                    }
-                    val browser = findWebView(activity.window.decorView) ?: error("Missing WebView")
-                    browser.webChromeClient!!.onShowCustomView(android.widget.FrameLayout(activity), WebChromeClient.CustomViewCallback { exited.countDown() })
-                }
-                Thread.sleep(300)
-                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-                check(exited.await(5, TimeUnit.SECONDS)) { "Fullscreen video did not release on Back" }
                 fun currentPage(): WebView? {
                     fun find(view: android.view.View): WebView? {
                         if (view is WebView) return view
@@ -430,6 +473,24 @@ class ProxyInstrumentation : Instrumentation() {
                     }
                     return find(activity.window.decorView)
                 }
+                val exited = CountDownLatch(1)
+                lateinit var fullscreenPage: WebView
+                runOnMainSync {
+                    fullscreenPage = checkNotNull(currentPage())
+                    fullscreenPage.webChromeClient!!.onShowCustomView(android.widget.FrameLayout(activity),
+                        WebChromeClient.CustomViewCallback { exited.countDown() })
+                }
+                Thread.sleep(300)
+                if (hostOpen) {
+                    withStoppedBrowser(activity as ProxyTestActivity) {
+                        check(exited.count == 1L) { "Stopping the activity closed fullscreen video" }
+                    }
+                    runOnMainSync {
+                        check(currentPage() === fullscreenPage && exited.count == 1L) { "Return lost fullscreen or its page" }
+                    }
+                }
+                sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                check(exited.await(5, TimeUnit.SECONDS)) { "Fullscreen video did not release on Back" }
                 var original: WebView? = null
                 val first = model.active
                 fun tapText(text: String, click: Boolean = true) {
@@ -560,8 +621,18 @@ class ProxyInstrumentation : Instrumentation() {
                 tapText(targetContext.getString(cc.galaxnet.novascale.R.string.browser_actions))
                 tapText(targetContext.getString(cc.galaxnet.novascale.R.string.browser_close_tab))
                 runOnMainSync { check(first !in model.tabs && model.tabs.size == 2) { "Close tab did not remove the selected tab" } }
-
-
+                if (hostOpen) {
+                    withStoppedBrowser(activity as ProxyTestActivity) {
+                        routeState.value = ProxyUiState()
+                        waitForIdleSync()
+                        runOnMainSync {
+                            check(currentPage() == null && model.tabs.all { it.requestedUrl == null }) {
+                                "Revocation retained a stopped browser page"
+                            }
+                            route.value = null
+                        }
+                    }
+                }
             }
         } finally {
             val cleared = CountDownLatch(1)
@@ -574,6 +645,30 @@ class ProxyInstrumentation : Instrumentation() {
             listener.close(); workers.shutdownNow()
             libraryDb.close()
             java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(libraryAlias) }
+        }
+    }
+
+    private fun withStoppedBrowser(activity: ProxyTestActivity, checkStopped: () -> Unit) {
+        val stopped = CountDownLatch(1)
+        val resumed = CountDownLatch(1)
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) stopped.countDown()
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && stopped.count == 0L) resumed.countDown()
+        }
+        runOnMainSync { activity.lifecycle.addObserver(observer) }
+        try {
+            val cover = startActivitySync(Intent(targetContext, ProxyTestActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
+            try {
+                check(stopped.await(5, TimeUnit.SECONDS)) { "Test browser never reached onStop" }
+                checkStopped()
+            } finally {
+                runOnMainSync { cover.finish() }
+            }
+            check(resumed.await(5, TimeUnit.SECONDS)) { "Test browser did not resume" }
+            waitForIdleSync()
+        } finally {
+            runOnMainSync { activity.lifecycle.removeObserver(observer) }
         }
     }
 }

@@ -14,6 +14,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
 import androidx.compose.runtime.snapshotFlow
+import cc.galaxnet.novascale.browser.BrowserAudioController
+import cc.galaxnet.novascale.browser.BrowserProxyController
 import cc.galaxnet.novascale.core.TailnetBackend
 import cc.galaxnet.novascale.files.SftpPreviewCache
 import cc.galaxnet.novascale.tailnet.GoTailnetBackend
@@ -96,6 +98,7 @@ class NovaScaleApplication : Application() {
             tailnetBackend, applicationScope,
             configuration = { it.configuration(this, androidTailnetHostname()) },
             beforeSwitch = {
+                browserProxy.beginProfileChange()
                 localProxy.beginProfileChange()
                 desktopControllers.toList().forEach { it.routeChanging() }
                 terminalSessions.closeTailnetSessions()
@@ -103,7 +106,10 @@ class NovaScaleApplication : Application() {
                     herdrControllers.remove(id); attachment.controller.close()
                 }
             },
-            afterSwitch = { localProxy.endProfileChange() },
+            afterSwitch = {
+                localProxy.endProfileChange()
+                browserProxy.endProfileChange()
+            },
         )
     }
 
@@ -126,6 +132,8 @@ class NovaScaleApplication : Application() {
     }
 
     internal val browserLibrary by lazy { cc.galaxnet.novascale.browser.BrowserLibrary(this) }
+    internal val browserProxy by lazy { BrowserProxyController(tailnetBackend, applicationScope) }
+    internal val browserAudio by lazy { BrowserAudioController(this, browserProxy, preferences.browserAudio, applicationScope) }
 
     internal val localProxy by lazy { cc.galaxnet.novascale.browser.LocalProxyController(this, tailnetBackend, preferences, applicationScope) }
 
@@ -135,9 +143,17 @@ class NovaScaleApplication : Application() {
         sshKeys
         terminalAlerts
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityStarted(activity: Activity) = terminalLifecycle.started(activity)
-            override fun onActivityStopped(activity: Activity) =
+            private var started = 0
+            override fun onActivityStarted(activity: Activity) {
+                terminalLifecycle.started(activity)
+                if (++started == 1) browserProxy.setVisible(true)
+                browserAudio.started(activity)
+            }
+            override fun onActivityStopped(activity: Activity) {
                 terminalLifecycle.stopped(activity, activity.isChangingConfigurations)
+                browserAudio.stopped(activity)
+                if (--started == 0) browserProxy.setVisible(false)
+            }
             override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
             override fun onActivityResumed(activity: Activity) = Unit
             override fun onActivityPaused(activity: Activity) = Unit

@@ -5,4 +5,4 @@ targets=android/arm64,android/amd64 androidapi=28 tags=ts_omit_cachenetmap
 linkmode=external max-page-size=16384 trimpath=true
 d7a2c7b0e0ec8ac02cf5bb615c8711ab3019067bd94e652a00f548a210ebb936  go.mod
 fd3f87934a80257da4878b231032c8ef4591f97f8cbe837b0eddb57d66fd7973  go.sum
-c8010a8afff7df822ae80f273e7c375dabcfbdbeaa10f116b283fa3344e41f37  nova-tailnet.aar
+2744f2ed0df7e187eef187c9c5ba9a6c89641cdc8767496c0726632078356a18  nova-tailnet.aar

@@ -19,6 +19,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.automirrored.outlined.ShortText
@@ -148,6 +149,7 @@ internal fun BackgroundSettings(preferences: AppPreferences) {
     val scope = rememberCoroutineScope()
     val status by lifecycle.status.collectAsStateWithLifecycle()
     val keep by preferences.keepTerminalSessionsInBackground.collectAsStateWithLifecycle(initialValue = false)
+    val browserAudio by preferences.browserAudio.collectAsStateWithLifecycle(initialValue = DEFAULT_BROWSER_BACKGROUND_AUDIO)
     val alerts by preferences.terminalAlerts.collectAsStateWithLifecycle(initialValue = false)
     var access by remember(context) { mutableStateOf(context.backgroundAccess()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { access = context.backgroundAccess() }
@@ -194,6 +196,12 @@ internal fun BackgroundSettings(preferences: AppPreferences) {
             color = if (access.batteryText == R.string.background_restricted)
                 NovaTheme.colors.statusWarning else NovaTheme.colors.menuGreen,
         ) { context.openAppSettings() }
+    }
+    SettingsGroup(R.string.nav_browser) {
+        TerminalSettingSwitch(R.string.browser_audio, R.string.browser_audio_detail,
+            Icons.Outlined.MusicNote, browserAudio) { enabled ->
+            scope.launch { preferences.setBrowserAudio(enabled) }
+        }
     }
     SettingsGroup(R.string.settings_notifications) {
         TerminalSettingSwitch(R.string.alert_setting, R.string.alert_setting_detail,

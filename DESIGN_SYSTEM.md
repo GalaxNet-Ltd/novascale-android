@@ -342,19 +342,20 @@ native convention.
 - Keep page content above compact bottom controls: address/edit, back, forward,
   reload/stop, tab switcher, and a menu for start page, link copy/share, desktop mode, and close.
 - Address editing uses a keyboard-aware sheet. WebView stays clipped beneath UI.
-- Support WebView fullscreen video with an accessible exit and Android Back;
-  release the custom view on disposal/background. TLS and authenticated proxy
-  requirements remain unchanged.
+- Support WebView fullscreen video with an accessible exit and Android Back.
+  Keep fullscreen on rotation. A short app switch pauses video in place.
+  Release the custom view on exit, tab change or session revocation.
 - Default URL drafts and schemeless input to HTTP; preserve explicitly entered HTTPS.
-  Host Web Access opens a new draft using the short MagicDNS node name and waits for Go.
+  Host Web Access defaults to the short MagicDNS name. Open requests a new tab
+  and waits for authenticated browser routing before loading.
 - The tab sheet supports creating, selecting and closing tabs. Switching retains the
   live WebView and navigation history; inactive views pause. App navigation is hidden by default while viewing a page; Show/Hide app navigation
   sits below Close tab in the More menu and toggles it without leaving the page.
   The tab switcher is a plain icon, without a
   notification badge; its accessible label and sheet expose the tab count. Switching app sections
   detaches the browser UI but retains its pages, DOM, history and scroll state.
-  Backgrounding the app or replacing the proxy destroys views and requires Go
-  before loading again. Tab metadata is memory-only; closing the last tab creates
+  Retain pages on short returns. Expiry or browser route revocation destroys
+  the views and requires Go before loading again. Closing the last tab creates
   an uncounted landing-page draft. A fresh browser starts with no open tabs;
   count labels use localized singular/plural forms. Bookmarks/history persistence and downloads remain separate work.
 
@@ -481,18 +482,17 @@ favicon lookup or suggestion service is used. Loaded favicons are bounded to
 32 × 32 pixels per tab.
 
 Live browsing keeps a compact address/navigation area, an explicit app-navigation
-reveal control, tabs and Find in Page. Existing WebView/proxy lifecycle boundaries
-remain authoritative. Returning after a foreground proxy owner ends requires an
-explicit Go; returning to a still-live foreground page retains its DOM and history.
+reveal control, tabs and Find in Page. Returning within 30 seconds keeps the
+same page and history. **Play audio in background** under Background &
+notifications defaults to on. Users can turn it off to pause the active
+tab's music when they leave the app.
 Downloads, certificate exceptions and new upstream proxies are outside this UI
 release.
 
-The browser always uses the application's shared authenticated local proxy.
-There is no separate browser proxy setting. If the user disables Local proxy in
-Settings, entering Browser explains the requirement and offers an explicit
-Turn on local proxy action. Cancelling leaves the setting off. Starting, failed,
-disconnected and unsupported states have specific feedback; Go is enabled only
-after the active profile's proxy and WebView routing are ready.
+The browser automatically uses its own authenticated proxy. Local Proxy settings
+and notifications serve other apps. Starting, failed, disconnected and unsupported
+states have specific feedback. Go is enabled only after the active profile's
+browser proxy and WebView routing are ready.
 
 Cursor-shape selectors use onSurface or onPrimaryContainer with a clear selected
 border/checkmark. Their shape samples must stay legible in either app theme;
@@ -508,7 +508,7 @@ The top keyboard action reopens input when needed.
 
 Onboarding introduces saved tailnets and switching (one connected at a time),
 traditional SSH/SFTP hosts, groups/pins, Herdr attachments and native controls,
-and the shared-proxy browser. The Herdr page follows the current debug-only host
+and the private browser. The Herdr page follows the current debug-only host
 action gate until that feature's release gate is cleared. Copy is localized in
 English, Simplified Chinese and Traditional Chinese.
 

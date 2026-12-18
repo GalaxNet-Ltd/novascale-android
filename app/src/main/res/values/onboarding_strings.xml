@@ -8,7 +8,7 @@
     <string name="onboard_tools_title">Your remote toolbox</string>
     <string name="onboard_tools_body">Open SSH terminals and manage files with SFTP on tailnet devices or traditional SSH hosts. Organize hosts into groups, pin favorites, and return to open terminals from Sessions.</string>
     <string name="onboard_browser_title">Your services, a tap away</string>
-    <string name="onboard_browser_body">Open private dashboards and everyday websites in the tabbed browser. It uses the shared local proxy automatically. Save favorites and find text without leaving NovaScale.</string>
+    <string name="onboard_browser_body">Open private dashboards and everyday websites through the browser’s own tailnet connection. Save favorites and find text without leaving NovaScale.</string>
     <string name="onboard_next">Next</string>
     <string name="onboard_back">Back</string>
     <string name="onboard_start">Get started</string>

@@ -23,7 +23,7 @@
     <string name="browser_settings">浏览器设置</string>
     <string name="browser_local_data">收藏和历史记录按网络分别保存在此设备上。</string>
     <string name="browser_resume">继续浏览</string>
-    <string name="browser_resume_description">浏览器连接已结束，连接后可重新打开此页面。</string>
+    <string name="browser_resume_description">页面已关闭。轻点“前往”即可重新打开。</string>
     <string name="browser_protocol">协议</string>
     <string name="browser_site_options">网站选项：%1$s</string>
     <string name="browser_open_saved">打开网站</string>

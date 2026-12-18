@@ -2,7 +2,7 @@
 <resources>
     <string name="nav_browser">瀏覽器</string>
     <string name="proxy_title">本機代理</string>
-    <string name="proxy_description">此代理需要驗證，可供本機其他應用程式使用。NovaScale 瀏覽器會自動使用它，Tailnet 和網際網路連線共用同一節點。</string>
+    <string name="proxy_description">此代理需要驗證，供本機其他應用程式使用。NovaScale 瀏覽器使用獨立連線。</string>
     <string name="proxy_enabled">自動啟動代理</string>
     <string name="proxy_running">本機代理執行中</string>
     <string name="proxy_stopped">代理已停止。連接 Tailnet 後啟動。</string>
@@ -28,7 +28,6 @@
     <string name="proxy_port_fallback_title">代理連接埠無法使用</string>
     <string name="proxy_port_fallback">連接埠 %1$d 無法使用，改用 %2$s。</string>
     <string name="browser_go">前往</string>
-    <string name="browser_proxy_required">連接 Tailnet 並在設定中啟用本機代理即可瀏覽。</string>
     <string name="action_stop">停止</string>
     <string name="browser_start_hint">輸入網址，然後點選前往以開啟。</string>
 </resources>

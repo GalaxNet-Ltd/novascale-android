@@ -8,7 +8,7 @@
     <string name="onboard_tools_title">你的远程工具箱</string>
     <string name="onboard_tools_body">在 Tailnet 设备或传统 SSH 主机上打开终端并通过 SFTP 管理文件。使用分组和置顶整理主机，从“会话”返回已打开的终端。</string>
     <string name="onboard_browser_title">轻触即可访问您的服务</string>
-    <string name="onboard_browser_body">在多标签浏览器中打开私有仪表盘和日常网站。浏览器会自动使用共享本地代理，还可保存收藏和查找页面文字。</string>
+    <string name="onboard_browser_body">浏览器通过独立的 Tailnet 连接打开私有仪表盘和日常网站。无需离开 NovaScale 即可保存收藏和查找页面文字。</string>
     <string name="onboard_next">下一步</string>
     <string name="onboard_back">上一步</string>
     <string name="onboard_start">开始使用</string>

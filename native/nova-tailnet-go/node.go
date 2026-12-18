@@ -16,8 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"cc.galaxnet.novascale/native/novatailnet/internal/localproxy"
-
 	"tailscale.com/client/local"
 	"tailscale.com/envknob"
 	"tailscale.com/ipn"
@@ -30,8 +28,10 @@ type Node struct {
 	mu          sync.Mutex
 	eventMu     sync.Mutex
 
-	localProxy     *localproxy.Server
-	localProxyID   string
+	localProxy     authenticatedProxy
+	webViewProxy   authenticatedProxy
+	proxyEpoch     uint64
+	loggingOut     bool
 	server         *tsnet.Server
 	localClient    *local.Client
 	authCancel     context.CancelFunc
@@ -189,11 +189,23 @@ func (n *Node) BeginInteractiveLogin() error {
 // Logout removes the current node identity while retaining this Node object.
 func (n *Node) Logout() error {
 	n.CancelAuthKeyLogin()
-	n.StopLocalProxy("")
 	n.mu.Lock()
+	if n.loggingOut {
+		n.mu.Unlock()
+		return errors.New("logout in progress")
+	}
+	n.loggingOut = true
+	n.proxyEpoch++
+	n.localProxy.close()
+	n.webViewProxy.close()
 	lc := n.localClient
 	started := n.started
 	n.mu.Unlock()
+	defer func() {
+		n.mu.Lock()
+		n.loggingOut = false
+		n.mu.Unlock()
+	}()
 	if !started || lc == nil {
 		return nil
 	}
@@ -217,10 +229,8 @@ func (n *Node) Close() error {
 		return nil
 	}
 	n.closed = true
-	if n.localProxy != nil {
-		n.localProxy.Close()
-		n.localProxy = nil
-	}
+	n.localProxy.close()
+	n.webViewProxy.close()
 	started := n.started
 	cancel := n.watchCancel
 	bridges := make([]*dialBridge, 0, len(n.bridges))

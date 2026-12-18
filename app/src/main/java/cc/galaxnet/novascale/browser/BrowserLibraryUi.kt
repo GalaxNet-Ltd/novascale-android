@@ -35,7 +35,6 @@ internal enum class BrowserLibraryPage { FAVORITES, HISTORY }
 private fun BrowserAccessNotice(access: BrowserAccess, onRecover: () -> Unit) {
     if (access == BrowserAccess.READY) return
     val message = when (access) {
-        BrowserAccess.DISABLED -> R.string.browser_proxy_disabled_body
         BrowserAccess.TAILNET_REQUIRED -> R.string.browser_tailnet_required
         BrowserAccess.FAILED -> R.string.browser_proxy_failed_body
         BrowserAccess.UNSUPPORTED -> R.string.browser_proxy_unsupported
@@ -46,7 +45,6 @@ private fun BrowserAccessNotice(access: BrowserAccess, onRecover: () -> Unit) {
         Text(stringResource(message), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         val action = when (access) {
-            BrowserAccess.DISABLED -> R.string.browser_enable_proxy
             BrowserAccess.TAILNET_REQUIRED -> R.string.browser_manage_tailnets
             BrowserAccess.FAILED -> R.string.action_retry
             else -> null
@@ -60,6 +58,7 @@ internal fun BrowserStartPage(state: BrowserUiState, sites: List<BrowserSite>, r
     onAddress: (String) -> Unit, onGo: () -> Unit, onTabs: () -> Unit,
     onLibrary: (BrowserLibraryPage) -> Unit, onOpen: (BrowserSite) -> Unit, libraryError: Boolean = false, onRetry: () -> Unit = {},
     access: BrowserAccess = if (ready) BrowserAccess.READY else BrowserAccess.STARTING, onRecoverAccess: () -> Unit = {},
+    sessionEnded: Boolean = false,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -74,7 +73,7 @@ internal fun BrowserStartPage(state: BrowserUiState, sites: List<BrowserSite>, r
         }
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (state.url != null) Text(stringResource(R.string.browser_resume_description), style = MaterialTheme.typography.bodySmall,
+                if (sessionEnded) Text(stringResource(R.string.browser_resume_description), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 BrowserAddressField(state.address, onAddress, onGo, ready)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

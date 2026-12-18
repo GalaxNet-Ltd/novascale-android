@@ -693,18 +693,46 @@ link unresolved: saving must fail without replacing that link or losing the edit
 LSP, completion, chmod, duplicate, recursive delete, and persistent background
 transfers remain outside this focused file-tool slice.
 
-## 5. Shared proxy and Browser
+## 5. Browser and Local Proxy
 
-The owner-test build exposes Home, Browser, and Settings. Public release still requires the full device/network matrix and residual-risk review.
+1. Start with Local Proxy off. Connect to a tailnet. Browse from the address
+   field, Open on a host, and an SSH link. Verify the preference stays off and
+   there is no sharing notification. Test a failed external bind as well.
+2. In Settings → Local Proxy check automatic and preferred ports, existing
+   credentials on upgrade, reveal, copy and password regeneration. Occupy the
+   preferred port with another app. Check the fallback endpoint, the persistent
+   warning and notifications with permission granted and denied. Verify no
+   credentials reach the occupied port, websites, notifications or logs.
+3. With both listeners active, exercise authenticated HTTP, CONNECT, WebSockets
+   and external SOCKS5. A second app must fail without valid credentials.
+   Test missing, incorrect and exchanged credentials, localhost, link-local and
+   DNS aliases to local destinations. The browser listener must reject SOCKS5.
+4. Play a browser stream while stopping external sharing via the notification.
+   Keep a browser page across port changes, password regeneration and restarts.
+   Verify a separate external tunnel survives closing the browser. Repeat
+   logout, node shutdown and profile switches during startup and live traffic.
+   Both listeners and tunnels must close, service notifications must disappear
+   and WebView must never fall back to DIRECT. Switching profiles clears web
+   storage and cookies, as does the first browser session after process start.
+5. Test HTTP/HTTPS, redirects, Grafana live updates, Jellyfin login, playback
+   and seeking, MagicDNS, subnet routes, IPv4/IPv6, public assets and TLS
+   certificate rejection. Rotate fullscreen video both ways and press Home
+   for three seconds. Check fullscreen and the same playback position on return.
+   Without active music, leave for over 30 seconds and verify explicit Go
+   is required to reload. Check Back, IME, and resize in other app sections.
+6. On a fresh install or an upgrade with no saved choice, check that
+   **Settings → Background & notifications → Browser → Play audio in background**
+   is on and Local Proxy background sharing is off. Disable Local Proxy,
+   play HTML audio in the active browser tab and press Home.
+   Confirm music continues beyond 30 seconds and with the screen locked.
+   Test Android media pause, resume and stop. Check the notification contains
+   no URL, credentials or page title. Close the tab or log out and verify that
+   audio and its service stop. Test Doze, network changes, process death and
+   a new launch. No background service should start solely from app launch.
+   Turn off background audio and verify Home pauses music without media
+   controls. Confirm the switch stays off across a restart and an upgrade.
 
-1. Connect a tailnet. Settings → Local proxy must show an automatic loopback port and masked generated credential. Test reveal/copy, rotation, disabled state, and restart persistence. Credentials must never appear in logs or notifications.
-2. Apply an available preferred port, then occupy that port with another app and restart the proxy. Verify automatic fallback, the actual endpoint in Settings, and a warning with notification permission both granted and denied. Browser must use only the actual port; the occupied listener must receive no credentials.
-3. Open Browser: test HTTP and HTTPS MagicDNS targets, public sites, redirects, Grafana WebSockets, and Jellyfin playback/seeking. Test IPv4/IPv6 and subnet routes. Invalid certificates must fail with no bypass. Website authentication must never receive proxy credentials.
-4. Test authenticated external SOCKS5 and HTTP clients. Missing/wrong credentials must be rejected. Localhost, link-local, and DNS aliases resolving to device-local addresses must fail.
-5. Switch tabs: the shared proxy remains available. Backgrounding stops it by default. Enable background sharing and verify the ongoing notification and Stop action, screen-off/Doze, network transitions, process death, and manual restart. Background lifetime is best effort, not guaranteed indefinite execution.
-6. Logout, disable, rotate credentials, or change ports while HTTP, CONNECT, and WebSocket traffic is active: all old connections must close. WebView must never fall back to DIRECT. Switching profiles must clear web storage/cookies; the current implementation also clears them on the first Browser session after process restart.
-
-A no-login device fixture exercises production WebView authentication and a separate-UID app's rejection by the native proxy:
+A no-login device fixture exercises production WebView authentication and rejection of a separate Android UID by both native listeners. It also checks cold host navigation, fullscreen retention across an activity stop and page disposal on revocation while stopped.
 
 ```sh
 ./gradlew :app:assembleCommunityDebug :app:assembleCommunityDebugAndroidTest
@@ -780,7 +808,7 @@ printf '\033]8;;http://127.0.0.1:8080/health\007Device-local URL\033]8;;\007\n'
 - Check a percent-encoded filename with a line fragment, a missing file and
   an SFTP-disabled host. Check that a registered machine behind Herdr Core
   only offers copy actions for files.
-- Check email, unknown schemes, an unsafe URL and a disabled browser proxy.
+- Check email, unknown schemes, an unsafe URL and browsing with Local Proxy disabled.
   No link opens on output alone. In mouse mode only **Send click to terminal**
   forwards the tap. Double tap, drag, Find and scroll should keep working.
 - The native frame test covers split BEL/ST, adjacent and wrapped spans,
@@ -882,7 +910,7 @@ Confirm tmux menus remain open during a two-finger hold and close on release.
 
 Opening the login screen must not launch an external browser. Edit the control
 server first, then press Start/sign-in. Opening or re-entering Browser must show
-the address field and Go without navigating; only Go creates/loads WebView.
+the address field and Go for a draft. A retained tab restores the same page.
 After navigation, address/navigation controls must remain visible and usable
 above the clipped WebView. The proxy fixture now exercises the full Compose
 browser screen, verifies no request before Go, clicks Go, checks HTTP auth and
@@ -1074,17 +1102,18 @@ explicit navigation and does not promise DOM/form restoration after process deat
 Exercise real HTTP/HTTPS/WebSocket services, certificate rejection, custom video,
 network changes and supported API/page-size devices before public release.
 
-The `review-fixes` instrumentation suite exercises disabled-proxy confirmation,
-cancel/enable/retry, profile mismatch and recovery, tailnet management and hidden
+The `review-fixes` instrumentation suite exercises browser startup, retry,
+profile mismatch and recovery, tailnet management and hidden
 browser re-entry. It captures the real cursor selectors and destructive dialogs
 in both themes plus tailnet/Herdr onboarding. The browser fixture constructs its
 session through the production identity factory with distinct profile/node IDs;
 the active profile is supplied independently to catch identity-scope regressions.
 Run it with `-e suite review-fixes` using the same runner above, alongside the
 default `browser` suite for authenticated HTTP/CONNECT and lifecycle behavior.
-Manually check Go after connecting a real tailnet, disable Local proxy in the
-global Settings page and enter Browser, then cancel and explicitly enable it.
-Existing external-client proxy credentials must survive the identity fix.
+On devices whose WebView lacks proxy override support, use
+`-e suite browser-unsupported` to verify the warning, cancellation of queued
+navigation and rejection of unauthenticated requests on both listeners.
+A successful negative test still leaves live browsing unavailable on that provider.
 
 ## Local terminal alerts
 

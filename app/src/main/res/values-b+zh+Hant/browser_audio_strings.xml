@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_audio">在背景播放音訊</string>
+    <string name="browser_audio_detail">切換到其他應用程式或鎖定螢幕時，繼續播放目前瀏覽器分頁的音樂。可透過媒體通知暫停或停止播放。</string>
+    <string name="browser_audio_notification">瀏覽器音訊</string>
+</resources>

@@ -1,8 +1,8 @@
 // Copyright (C) 2026 NovaScale contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package localproxy serves authenticated HTTP/CONNECT and TCP SOCKS5 on one
-// loopback listener. It owns no tailnet: its caller supplies the shared dialer.
+// Package localproxy serves authenticated HTTP/CONNECT and optional TCP SOCKS5.
+// Each loopback listener has its own authentication and connection lifetime.
 package localproxy
 
 import (
@@ -29,6 +29,7 @@ import (
 type Config struct {
 	Port                      int
 	Username, Password, Realm string
+	HTTPOnly                  bool
 }
 type DialFunc func(context.Context, string, string) (net.Conn, error)
 
@@ -172,6 +173,10 @@ func (s *Server) accept() {
 				return
 			}
 			if first[0] == 5 {
+				if s.config.HTTPOnly {
+					t.Close()
+					return
+				}
 				s.socks(t, r)
 				return
 			}

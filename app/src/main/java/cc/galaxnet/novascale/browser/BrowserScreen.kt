@@ -4,15 +4,13 @@ package cc.galaxnet.novascale.browser
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
-import android.net.http.SslError
 import android.webkit.*
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -52,6 +50,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import java.net.URI
 import kotlin.coroutines.resume
 
@@ -63,6 +63,21 @@ internal class BrowserTab(val id: Long, address: String = "http://") {
     var requestedUrl by mutableStateOf<String?>(null)
     var favicon by mutableStateOf<Bitmap?>(null)
     var desktop by mutableStateOf(false)
+
+    fun takePendingOpen(access: BrowserAccess, showing: Boolean): String? {
+        val url = pendingOpen ?: return null
+        if (showing && access == BrowserAccess.STARTING) return null
+        pendingOpen = null
+        return url.takeIf { showing && access == BrowserAccess.READY }
+    }
+
+    fun endSession() {
+        pendingOpen = null
+        requestedUrl = null
+        val previous = state.value
+        state.value = previous.copy(address = previous.url ?: previous.address, progress = 0,
+            back = false, forward = false, secure = false, error = null)
+    }
 }
 
 internal class BrowserViewModel : ViewModel() {
@@ -77,6 +92,7 @@ internal class BrowserViewModel : ViewModel() {
     var active by mutableStateOf(BrowserTab(nextId++))
         private set
     val state get() = active.state
+    fun needsConnection(visible: Boolean) = visible || tabs.any { it.requestedUrl != null }
     fun select(tab: BrowserTab) { if (tab in tabs) active = tab }
     fun newTab(address: String = "http://") {
         active = BrowserTab(nextId++, address).also(tabs::add)
@@ -117,15 +133,17 @@ internal fun browserUrl(raw: String): String {
     return value
 }
 
-// All browser windows use the same application proxy. Serializing acknowledgments
+// All browser windows use the same browser-only proxy. Serializing acknowledgments
 // prevents a cancelled setup callback overwriting a newer endpoint. Never clear
 // to DIRECT on teardown: a stale rule must point to a closed listener.
 private object BrowserProxyOverride {
     val mutex = Mutex()
     private var profile: String? = null
     @SuppressLint("RequiresFeature")
-    suspend fun configure(context: android.content.Context, session: ProxySession) = withContext(NonCancellable) {
+    suspend fun configure(context: android.content.Context, session: ProxySession,
+        isCurrent: (ProxySession) -> Boolean) = withContext(NonCancellable) {
         mutex.withLock {
+            if (!isCurrent(session)) return@withLock false
             check(WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE))
             if (profile != session.profileId) {
                 suspendCancellableCoroutine<Unit> { continuation ->
@@ -134,25 +152,34 @@ private object BrowserProxyOverride {
                 WebStorage.getInstance().deleteAllData()
                 profile = session.profileId
             }
-            suspendCancellableCoroutine { continuation ->
+            if (!isCurrent(session)) return@withLock false
+            suspendCancellableCoroutine<Unit> { continuation ->
                 ProxyController.getInstance().setProxyOverride(
                     ProxyConfig.Builder().addProxyRule(session.endpoint.httpUrl).removeImplicitRules().build(), context.mainExecutor,
                 ) { if (continuation.isActive) continuation.resume(Unit) }
             }
+            isCurrent(session)
         }
     }
 }
 
 @Composable
-internal fun BrowserScreen(controller: LocalProxyController, model: BrowserViewModel = viewModel(),
+internal fun BrowserScreen(controller: BrowserProxyController, model: BrowserViewModel = viewModel(),
     onBrowsingChanged: (Boolean) -> Unit = {}, visible: Boolean = true,
     appNavigationVisible: Boolean = false, onToggleAppNavigation: () -> Unit = {}, onManageTailnets: () -> Unit = {}) {
     val application = LocalContext.current.applicationContext as NovaScaleApplication
-    val profiles by application.tailnetProfiles.state.collectAsStateWithLifecycle()
-    val proxy by controller.state.collectAsStateWithLifecycle()
-    BrowserContent(proxy.session, { controller.state.value.session === it }, model, onBrowsingChanged,
+    val profileState = application.tailnetProfiles.state
+    val profiles by profileState.collectAsState()
+    val proxy by controller.state.collectAsState()
+    if (model.needsConnection(visible)) {
+        DisposableEffect(controller) {
+            val release = controller.acquire()
+            onDispose { release() }
+        }
+    }
+    BrowserContent(proxy.session, { controller.state.value.session === it && profileState.value.active?.id == it.profileId }, model, onBrowsingChanged,
         visible, appNavigationVisible, onToggleAppNavigation, application.browserLibrary, profiles.active?.id,
-        access = browserAccess(proxy, profiles.active?.id), onEnableProxy = controller::enable,
+        access = browserAccess(proxy, profiles.active?.id), proxyState = controller.state, audio = application.browserAudio,
         onRetryProxy = controller::retry, onManageTailnets = onManageTailnets)
 }
 
@@ -163,7 +190,8 @@ internal fun BrowserContent(session: ProxySession?, isSessionCurrent: (ProxySess
     visible: Boolean = true, appNavigationVisible: Boolean = false, onToggleAppNavigation: () -> Unit = {},
     library: BrowserLibrary? = null, profileId: String? = session?.profileId,
     access: BrowserAccess = if (session == null) BrowserAccess.TAILNET_REQUIRED else BrowserAccess.READY,
-    onEnableProxy: () -> Unit = {}, onRetryProxy: () -> Unit = {}, onManageTailnets: () -> Unit = {}) {
+    onRetryProxy: () -> Unit = {}, onManageTailnets: () -> Unit = {},
+    proxyState: StateFlow<ProxyUiState>? = null, audio: BrowserAudioController? = null) {
     model.bindProfile(profileId)
     val tab = model.active
     val tabState = tab.state
@@ -202,79 +230,75 @@ internal fun BrowserContent(session: ProxySession?, isSessionCurrent: (ProxySess
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    var foreground by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
-    var ready by remember { mutableStateOf<String?>(null) }
-    var proxyConfigurationFailed by remember(session, foreground, profileId) { mutableStateOf(false) }
+    var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    // Pages belong to the authenticated session. A brief stop or resize keeps that session intact.
+    val pages = remember(session, profileId) { BrowserPages() }
+    val webView = pages.active
+    val video = pages.video
+    var ready by remember(pages) { mutableStateOf(false) }
+    var proxyConfigurationFailed by remember(pages) { mutableStateOf(false) }
     val effectiveAccess = when {
         access != BrowserAccess.READY -> access
         proxyConfigurationFailed -> BrowserAccess.UNSUPPORTED
-        session != null && foreground && session.profileId == profileId && ready == session.endpoint.id && isSessionCurrent(session) -> BrowserAccess.READY
+        session != null && ready && !pages.revoked && session.profileId == profileId && isSessionCurrent(session) -> BrowserAccess.READY
         else -> BrowserAccess.STARTING
     }
-    var disabledAlert by remember { mutableStateOf(false) }
-    LaunchedEffect(visible, access) { disabledAlert = visible && access == BrowserAccess.DISABLED }
     fun recoverAccess() {
         when (effectiveAccess) {
-            BrowserAccess.DISABLED -> disabledAlert = true
             BrowserAccess.FAILED -> onRetryProxy()
             BrowserAccess.TAILNET_REQUIRED -> onManageTailnets()
             else -> Unit
         }
     }
-    var webView by remember { mutableStateOf<WebView?>(null) }
     var requestedUrl by tab::requestedUrl
-    val pages = remember(session, foreground, profileId) { mutableMapOf<Long, WebView>() }
-    val disposedPages = remember(session, foreground, profileId) { booleanArrayOf(false) }
     var switchingTabs by remember { mutableStateOf(false) }
-    DisposableEffect(session, foreground, profileId) {
-        // Pages belong to this foreground proxy session, never to a different profile.
-        model.tabs.forEach { item -> item.requestedUrl = null; item.state.value = item.state.value.copy(address = item.state.value.url ?: item.state.value.address) }
-        onDispose {
-            model.tabs.forEach { it.pendingOpen = null }
-            disposedPages[0] = true
-            pages.values.forEach { it.stopLoading(); it.destroy() }
-            pages.clear()
+    DisposableEffect(pages) { onDispose { pages.revoke() } }
+    LaunchedEffect(pages, proxyState) {
+        // The stopped window may have no frames to recompose. Revoke pages immediately
+        // on timeout, logout or session replacement, even if the UI is still hidden.
+        if (session != null && proxyState != null) {
+            proxyState.first { it.session !== session }
+            pages.revoke()
         }
     }
     var editing by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var desktop by tab::desktop
-    var video by remember { mutableStateOf<android.view.View?>(null) }
-    var videoCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     fun closeFind() { finding = false; focus.clearFocus(); keyboard?.hide() }
-    fun closeVideo() { val callback = videoCallback; videoCallback = null; video = null; callback?.onCustomViewHidden() }
+    fun closeVideo() = pages.closeVideo()
     fun closeTab(closed: BrowserTab) {
-        if (closed === tab) closeVideo()
-        val page = pages.remove(closed.id)
-        if (closed !== tab || page?.parent == null) { page?.stopLoading(); page?.destroy() }
+        pages.close(closed)
         model.close(closed)
     }
     fun navigate() {
-        if (effectiveAccess != BrowserAccess.READY || !foreground || session == null ||
-            session.profileId != profileId || ready != session.endpoint.id || !isSessionCurrent(session)) {
+        if (effectiveAccess != BrowserAccess.READY || !foreground || pages.revoked ||
+            session == null || !isSessionCurrent(session)) {
             recoverAccess(); return
         }
         finding = false
         model.open()?.let { url ->
             editing = false; focus.clearFocus(); keyboard?.hide()
             requestedUrl = url
-            pages[tab.id]?.loadUrl(url)
+            pages[tab]?.loadUrl(url)
         }
     }
     fun openSite(site: BrowserSite) { model.address(site.url); libraryPage = null; navigate() }
     DisposableEffect(webView, tab, finding) {
         val page = webView
-        if (finding && !disposedPages[0] && pages[tab.id] === page) page?.setFindListener { index, count, done ->
+        if (finding && pages[tab] === page) page?.setFindListener { index, count, done ->
             if (done) { findMatch = if (count > 0) index + 1 else 0; findTotal = count }
         }
         onDispose {
-            if (!disposedPages[0] && pages[tab.id] === page) { page?.setFindListener(null); page?.clearMatches() }
+            if (pages[tab] === page) { page?.setFindListener(null); page?.clearMatches() }
         }
     }
     LaunchedEffect(findQuery, webView, finding) {
         if (finding) {
             findMatch = 0; findTotal = 0
-            if (findQuery.isEmpty()) webView?.clearMatches() else { kotlinx.coroutines.delay(120); webView?.findAllAsync(findQuery) }
+            if (findQuery.isEmpty()) pages.active?.clearMatches() else {
+                kotlinx.coroutines.delay(120)
+                if (pages.active === webView) webView?.findAllAsync(findQuery)
+            }
         }
     }
     DisposableEffect(requestedUrl) {
@@ -282,34 +306,31 @@ internal fun BrowserContent(session: ProxySession?, isSessionCurrent: (ProxySess
         onDispose { onBrowsingChanged(false) }
     }
     DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, _ -> foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
+        val observer = LifecycleEventObserver { _, _ ->
+            foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            if (!foreground) model.tabs.forEach { it.pendingOpen = null }
+        }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); closeVideo() }
+        onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(session, foreground, profileId) {
-        ready = null
-        if (!foreground || session == null) closeVideo()
-        if (session != null && foreground && session.profileId == profileId) {
-            try { BrowserProxyOverride.configure(context, session); ready = session.endpoint.id }
+    LaunchedEffect(pages) {
+        if (session != null && session.profileId == profileId) {
+            try { ready = BrowserProxyOverride.configure(context, session, isSessionCurrent) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { proxyConfigurationFailed = true }
         }
     }
     // A host-sheet Open is explicit navigation; wait for the authenticated proxy.
-    LaunchedEffect(tab, ready, visible, foreground, tab.pendingOpen) {
-        if (visible && foreground && session != null && ready == session.endpoint.id) {
-            tab.pendingOpen?.let { url ->
-                tab.pendingOpen = null
-                model.address(url)
-                navigate()
-            }
+    LaunchedEffect(tab, effectiveAccess, visible, foreground, tab.pendingOpen) {
+        tab.takePendingOpen(effectiveAccess, visible && foreground)?.let { url ->
+            model.address(url)
+            navigate()
         }
     }
     LaunchedEffect(visible) {
         if (!visible) {
             closeVideo()
             editing = false; menu = false; switchingTabs = false; libraryPage = null; favoriteEditor = null; finding = false
-            pages.values.forEach { it.clearFocus(); it.onPause() }
         }
     }
     // Keep ownership/effects above this boundary, but remove all hidden UI,
@@ -317,52 +338,55 @@ internal fun BrowserContent(session: ProxySession?, isSessionCurrent: (ProxySess
     if (!visible) return
     BackHandler(enabled = requestedUrl != null || editing || video != null || finding) {
         when { video != null -> closeVideo(); editing -> editing = false; finding -> closeFind()
-            webView?.canGoBack() == true -> webView?.goBack()
+            pages.active?.canGoBack() == true -> pages.active?.goBack()
             else -> requestedUrl = null }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         if (requestedUrl == null) {
             BrowserStartPage(state, sites, effectiveAccess == BrowserAccess.READY,
                 model.tabs.size, model::address, ::navigate, { switchingTabs = true }, { libraryPage = it }, ::openSite, libraryError,
-                { updateLibrary({ repo, profile -> repo.load(profile) }) }, effectiveAccess, ::recoverAccess)
+                { updateLibrary({ repo, profile -> repo.load(profile) }) }, effectiveAccess, ::recoverAccess,
+                sessionEnded = state.url != null && pages[tab] == null)
         } else {
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                if (session != null && foreground && session.profileId == profileId && ready == session.endpoint.id) key(session, tab.id) {
+                if (session != null && effectiveAccess == BrowserAccess.READY && (foreground || pages[tab] != null)) key(pages, tab.id) {
                     AndroidView(factory = { viewContext ->
-                        (pages[tab.id] ?: createBrowserWebView(viewContext, session,
-                            isCurrent = { isSessionCurrent(session) && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) },
-                            changed = { view, error -> tabState.value = tabState.value.copy(
-                                url = view.url?.takeUnless { it == "about:blank" } ?: tabState.value.url,
-                                title = view.title.orEmpty(),
-                                secure = view.url?.startsWith("https://") == true && view.certificate != null && error == null,
-                                back = view.canGoBack(), forward = view.canGoForward(), progress = view.progress,
-                                error = error ?: tabState.value.error) },
-                            started = { tabState.value = tabState.value.copy(error = null, secure = false) },
-                            finished = { page, url ->
-                                if (library != null && profileId != null && isSessionCurrent(session)) scope.launch {
-                                    try { sites = library.visit(profileId, url, page.title.orEmpty()) }
-                                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                                    catch (_: Exception) { libraryError = true }
-                                }
-                            },
-                            favicon = { bitmap -> tab.favicon = bitmap },
-                            fullscreen = { custom, callback ->
-                                if (model.active === tab) { closeVideo(); video = custom; videoCallback = callback }
-                                else callback?.onCustomViewHidden()
-                            },
-                        ).also { page ->
-                            if (tab.desktop) page.settings.userAgentString = WebSettings.getDefaultUserAgent(context)
-                                .replace("Android", "X11; Linux x86_64").replace("Mobile", "")
-                            pages[tab.id] = page
-                            requestedUrl?.let(page::loadUrl)
-                        }).also { webView = it; it.onResume() }
-                    }, onRelease = {
-                        closeVideo()
-                        if (!disposedPages[0]) {
-                            if (pages[tab.id] === it) it.onPause() else { it.stopLoading(); it.destroy() }
+                        // A plain container lets revocation remove and destroy the page even
+                        // while the window is stopped and AndroidView has not been released.
+                        val container = FrameLayout(viewContext)
+                        pages.attach(container, tab, session, audio) {
+                            createBrowserWebView(viewContext, session,
+                                isCurrent = { !pages.revoked && pages[tab] != null && isSessionCurrent(session) },
+                                changed = { view, error -> tabState.value = tabState.value.copy(
+                                    url = view.url?.takeUnless { it == "about:blank" } ?: tabState.value.url,
+                                    title = view.title.orEmpty(),
+                                    secure = view.url?.startsWith("https://") == true && view.certificate != null && error == null,
+                                    back = view.canGoBack(), forward = view.canGoForward(), progress = view.progress,
+                                    error = error ?: tabState.value.error) },
+                                started = { tabState.value = tabState.value.copy(error = null, secure = false) },
+                                finished = { page, url ->
+                                    if (library != null && profileId != null && isSessionCurrent(session)) {
+                                        val title = page.title.orEmpty()
+                                        scope.launch {
+                                            try { sites = library.visit(profileId, url, title) }
+                                            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                                            catch (_: Exception) { libraryError = true }
+                                        }
+                                    }
+                                },
+                                favicon = { bitmap -> tab.favicon = bitmap },
+                                fullscreen = { custom, callback ->
+                                    if (model.active === tab && pages.active === pages[tab] && (custom == null || foreground)) {
+                                        pages.showVideo(custom, callback)
+                                    } else callback?.onCustomViewHidden()
+                                },
+                            ).also { page ->
+                                if (tab.desktop) page.settings.userAgentString = WebSettings.getDefaultUserAgent(context)
+                                    .replace("Android", "X11; Linux x86_64").replace("Mobile", "")
+                            }
                         }
-                        if (webView === it) webView = null
-                    },
+                        container
+                    }, onRelease = { container -> (container.getChildAt(0) as? WebView)?.let(pages::detach) },
                         modifier = Modifier.fillMaxSize().clipToBounds())
                 }
             }
@@ -371,9 +395,9 @@ internal fun BrowserContent(session: ProxySession?, isSessionCurrent: (ProxySess
                     if (state.progress in 1..99) LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
                     state.error?.let { problem -> Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(problem), Modifier.weight(1f), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                        NovaPrimaryButton({ webView?.reload() }) { Text(stringResource(R.string.action_retry)) }
+                        NovaPrimaryButton({ pages.active?.reload() }) { Text(stringResource(R.string.action_retry)) }
                     } }
-                    if (finding) BrowserFindBar(findQuery, findMatch, findTotal, { findQuery = it }, { webView?.findNext(it) }, ::closeFind)
+                    if (finding) BrowserFindBar(findQuery, findMatch, findTotal, { findQuery = it }, { pages.active?.findNext(it) }, ::closeFind)
                     if (!finding) {
                     Surface(onClick = { model.address(state.url ?: state.address); editing = true },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -388,9 +412,9 @@ internal fun BrowserContent(session: ProxySession?, isSessionCurrent: (ProxySess
                         }
                     }
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        IconButton(enabled = state.back, onClick = { webView?.goBack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back)) }
-                        IconButton(enabled = state.forward, onClick = { webView?.goForward() }) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, stringResource(R.string.browser_forward)) }
-                        IconButton(onClick = { if (state.progress in 1..99) webView?.stopLoading() else webView?.reload() }) {
+                        IconButton(enabled = state.back, onClick = { pages.active?.goBack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back)) }
+                        IconButton(enabled = state.forward, onClick = { pages.active?.goForward() }) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, stringResource(R.string.browser_forward)) }
+                        IconButton(onClick = { if (state.progress in 1..99) pages.active?.stopLoading() else pages.active?.reload() }) {
                             Icon(if (state.progress in 1..99) Icons.Outlined.Close else Icons.Outlined.Refresh,
                                 stringResource(if (state.progress in 1..99) R.string.action_stop else R.string.action_reload))
                         }
@@ -428,7 +452,7 @@ internal fun BrowserContent(session: ProxySession?, isSessionCurrent: (ProxySess
                                 NovaMenuDivider()
                                 DropdownMenuItem(text = { Text(stringResource(if (desktop) R.string.browser_mobile else R.string.browser_desktop)) }, onClick = {
                                     menu = false; desktop = !desktop
-                                    webView?.apply {
+                                    pages.active?.apply {
                                         settings.userAgentString = if (desktop) WebSettings.getDefaultUserAgent(context).replace("Android", "X11; Linux x86_64").replace("Mobile", "") else WebSettings.getDefaultUserAgent(context)
                                         reload()
                                     }
@@ -479,15 +503,6 @@ internal fun BrowserContent(session: ProxySession?, isSessionCurrent: (ProxySess
         { site -> updateLibrary({ repo, profile -> if (page == BrowserLibraryPage.FAVORITES) repo.removeFavorite(profile, site.id) else repo.removeVisit(profile, site.id) }) },
         { updateLibrary({ repo, profile -> repo.clearHistory(profile) }) },
         { libraryPage = null }) }
-    if (disabledAlert) AlertDialog(onDismissRequest = { disabledAlert = false },
-        title = { Text(stringResource(R.string.browser_proxy_disabled_title)) },
-        text = { Text(stringResource(R.string.browser_proxy_disabled_body)) },
-        confirmButton = { NovaPrimaryButton(onClick = { disabledAlert = false; onEnableProxy() }) {
-            Text(stringResource(R.string.browser_enable_proxy))
-        } },
-        dismissButton = { cc.galaxnet.novascale.ui.NovaSecondaryButton(onClick = { disabledAlert = false }) {
-            Text(stringResource(R.string.action_cancel))
-        } })
     favoriteEditor?.let { site -> BrowserFavoriteDialog(site, libraryBusy, libraryError,
         { url, title -> updateLibrary({ repo, profile -> repo.saveFavorite(profile, url, title, site.id.takeIf { it.isNotEmpty() }) }, { favoriteEditor = null }) },
         { favoriteEditor = null }) }

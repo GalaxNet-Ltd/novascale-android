@@ -34,7 +34,7 @@ internal class ProxySession(val endpoint: LocalProxyEndpoint, val username: Stri
 internal data class ProxyUiState(val status: ProxyStatus = ProxyStatus.STOPPED, val session: ProxySession? = null,
     val stopReason: ProxyStopReason = ProxyStopReason.TAILNET_REQUIRED)
 
-/** Application-owned runtime. Screens observe it; leaving a tab never owns shutdown. */
+/** Application-owned listener for other apps, independent of browser demand. */
 internal class LocalProxyController(
     private val app: Application,
     private val backend: TailnetBackend,
@@ -97,7 +97,7 @@ internal class LocalProxyController(
                     ensureActive()
                     if (switchingProfile.value || identity.value != request.profile) return@collectLatest
                     val session = profile.session(endpoint, "novascale", password, realm)
-                    if (request.settings.background) ProxyBackgroundService.start(app, endpoint.address)
+                    if (request.settings.background) ProxyBackgroundService.start(app, endpoint.id)
                     mutableState.value = ProxyUiState(ProxyStatus.RUNNING, session)
                     if (endpoint.usedFallback) notifyFallback(request.settings.port, endpoint.address)
                     awaitCancellation()
@@ -105,8 +105,16 @@ internal class LocalProxyController(
                 catch (_: Exception) { mutableState.value = ProxyUiState(ProxyStatus.FAILED) }
                 finally {
                     if (mutableState.value.status != ProxyStatus.FAILED) mutableState.value = ProxyUiState(stopReason = ProxyStopReason.INACTIVE)
-                    endpoint?.let { withContext(NonCancellable + Dispatchers.IO) { backend.stopLocalProxy(it.id) } }
-                    ProxyBackgroundService.stop(app)
+                    // collectLatest cancels this job when sharing changes. Keep cleanup
+                    // non-cancellable across the dispatcher switch back from native stop.
+                    withContext(NonCancellable) {
+                        try {
+                            endpoint?.let { withContext(Dispatchers.IO) { backend.stopLocalProxy(it.id) } }
+                        } finally {
+                            if (request.settings.background) ProxyBackgroundService.stop(app)
+                            if (endpoint?.usedFallback == true) app.getSystemService(NotificationManager::class.java).cancel(1844)
+                        }
+                    }
                 }
             }
         }
@@ -117,11 +125,6 @@ internal class LocalProxyController(
     }
     fun endProfileChange() { switchingProfile.value = false }
     fun retry() { generation.value++ }
-    fun enable() { scope.launch {
-        try { preferences.setProxyEnabled(true) }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { mutableState.value = ProxyUiState(ProxyStatus.FAILED) }
-    } }
     fun regeneratePassword() { requestedRotation++; generation.value++ }
     fun stop() { scope.launch { preferences.setProxyEnabled(false) } }
 

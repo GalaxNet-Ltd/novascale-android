@@ -15,17 +15,12 @@ public final class HostileProxyActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         final int port = getIntent().getIntExtra("port", 0);
+        final int browserPort = getIntent().getIntExtra("browserPort", 0);
         new Thread(() -> {
             boolean passed = false;
             try {
-                for (String credential : new String[]{"", "Proxy-Authorization: Basic YmFkOmJhZA==\r\n"}) {
-                    try (Socket socket = new Socket("127.0.0.1", port)) {
-                        socket.setSoTimeout(5000);
-                        socket.getOutputStream().write(("CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n" + credential + "\r\n").getBytes("UTF-8"));
-                        String reply = new BufferedReader(new InputStreamReader(socket.getInputStream(), "UTF-8")).readLine();
-                        if (reply == null || !reply.contains(" 407 ")) throw new Exception("HTTP auth bypass");
-                    }
-                }
+                checkUnauthorized(port);
+                checkUnauthorized(browserPort);
                 try (Socket socket = new Socket("127.0.0.1", port)) {
                     socket.setSoTimeout(5000);
                     socket.getOutputStream().write(new byte[]{5, 1, 0});
@@ -39,5 +34,16 @@ public final class HostileProxyActivity extends Activity {
                 finish();
             });
         }, "hostile-proxy-probe").start();
+    }
+
+    private static void checkUnauthorized(int port) throws Exception {
+        for (String credential : new String[]{"", "Proxy-Authorization: Basic YmFkOmJhZA==\r\n"}) {
+            try (Socket socket = new Socket("127.0.0.1", port)) {
+                socket.setSoTimeout(5000);
+                socket.getOutputStream().write(("CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\n" + credential + "\r\n").getBytes("UTF-8"));
+                String reply = new BufferedReader(new InputStreamReader(socket.getInputStream(), "UTF-8")).readLine();
+                if (reply == null || !reply.contains(" 407 ")) throw new Exception("HTTP auth bypass");
+            }
+        }
     }
 }

@@ -42,6 +42,13 @@ interface TailnetBackend : AutoCloseable {
 
     fun stopBrowserProxy(proxyId: String)
 
+    /** Ephemeral, authenticated HTTP/CONNECT listener used only by the in-app browser. */
+    suspend fun startWebViewProxy(username: String, password: String, realm: String): LocalProxyEndpoint =
+        throw UnsupportedOperationException("WebView proxy unavailable")
+
+    fun stopWebViewProxy(id: String) {}
+
+    /** Independently configured HTTP/CONNECT and SOCKS5 listener for other apps. */
     suspend fun startLocalProxy(port: Int, username: String, password: String, realm: String): LocalProxyEndpoint =
         throw UnsupportedOperationException("Local proxy unavailable")
 

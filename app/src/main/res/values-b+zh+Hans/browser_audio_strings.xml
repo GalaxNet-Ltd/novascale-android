@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_audio">在后台播放音频</string>
+    <string name="browser_audio_detail">切换到其他应用或锁屏时，继续播放当前浏览器标签页的音乐。可通过媒体通知暂停或停止播放。</string>
+    <string name="browser_audio_notification">浏览器音频</string>
+</resources>

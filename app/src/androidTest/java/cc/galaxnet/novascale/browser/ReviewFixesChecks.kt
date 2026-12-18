@@ -69,31 +69,27 @@ internal object ReviewFixesChecks {
             fun session(profile: String) = ProxyIdentity(profile, "device-node").session(
                 LocalProxyEndpoint("endpoint-$profile", "127.0.0.1:${listener.localPort}", false), "fixture", "synthetic", "fixture-realm")
             val profile = mutableStateOf("work-tailnet")
-            val proxy = mutableStateOf(ProxyUiState(stopReason = ProxyStopReason.DISABLED))
+            val proxy = mutableStateOf(ProxyUiState(stopReason = ProxyStopReason.INACTIVE))
             val visible = mutableStateOf(true)
             val model = BrowserViewModel().apply { address("http://dashboard:3000") }
-            var enabled = 0
             var retries = 0
             var managed = false
             test.runOnMainSync {
                 activity.setContent { NovaScaleTheme(dark.value) { Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
                     BrowserContent(proxy.value.session, { proxy.value.session === it }, model, visible = visible.value,
                         profileId = profile.value, access = browserAccess(proxy.value, profile.value),
-                        onEnableProxy = { enabled++; proxy.value = ProxyUiState(ProxyStatus.RUNNING, session(profile.value)) },
                         onRetryProxy = { retries++; proxy.value = ProxyUiState(ProxyStatus.RUNNING, session(profile.value)) },
                         onManageTailnets = { managed = true })
                 } } }
             }
-            until("Disabled proxy alert missing") { find(text(R.string.browser_proxy_disabled_title)) != null }
-            screenshot("proxy-disabled")
-            click(R.string.action_cancel)
-            until("Disabled browser Go did not return after dismissing alert") { button(R.string.browser_go)?.isEnabled == false }
-            check(enabled == 0 && model.active.requestedUrl == null)
-            click(R.string.browser_enable_proxy)
-            until("Enable confirmation missing") { find(text(R.string.browser_proxy_disabled_title)) != null }
-            click(R.string.browser_enable_proxy)
+            until("Browser should wait for its connection") {
+                find(text(R.string.browser_proxy_preparing)) != null && button(R.string.browser_go)?.isEnabled == false
+            }
+            check(find(text(R.string.browser_proxy_disabled_title)) == null)
+            screenshot("proxy-preparing")
+            test.runOnMainSync { proxy.value = ProxyUiState(ProxyStatus.RUNNING, session(profile.value)) }
             until("Go stayed disabled for a running proxy") { button(R.string.browser_go)?.isEnabled == true }
-            check(enabled == 1 && model.active.requestedUrl == null) { "Enabling proxy navigated without Go" }
+            check(model.active.requestedUrl == null) { "Starting the browser connection navigated without Go" }
             screenshot("proxy-ready")
 
             test.runOnMainSync { profile.value = "other-tailnet" }
@@ -107,11 +103,12 @@ internal object ReviewFixesChecks {
             test.runOnMainSync { proxy.value = ProxyUiState() }
             click(R.string.browser_manage_tailnets)
             until("Disconnected browser did not open tailnet management") { managed && button(R.string.browser_go)?.isEnabled == false }
-            test.runOnMainSync { visible.value = false; proxy.value = ProxyUiState(stopReason = ProxyStopReason.DISABLED) }
+            test.runOnMainSync { visible.value = false; proxy.value = ProxyUiState(ProxyStatus.STARTING) }
             Thread.sleep(300)
+            check(find(text(R.string.browser_proxy_preparing)) == null)
+            test.runOnMainSync { visible.value = true; proxy.value = ProxyUiState(ProxyStatus.RUNNING, session(profile.value)) }
+            until("Browser did not recover on re-entry") { button(R.string.browser_go)?.isEnabled == true }
             check(find(text(R.string.browser_proxy_disabled_title)) == null)
-            test.runOnMainSync { visible.value = true }
-            until("Re-entry did not explain the disabled proxy") { find(text(R.string.browser_proxy_disabled_title)) != null }
             test.runOnMainSync { activity.setContent {} }
         }
 

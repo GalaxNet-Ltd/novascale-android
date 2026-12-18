@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_audio">Play audio in background</string>
+    <string name="browser_audio_detail">Keep music playing from the current browser tab when you leave NovaScale or lock your screen. Use the media notification to pause or stop playback.</string>
+    <string name="browser_audio_notification">Browser audio</string>
+</resources>

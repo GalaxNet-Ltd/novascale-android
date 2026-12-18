@@ -62,7 +62,7 @@ The shell's hostname can differ from its SSH address. An unrecognized file
 authority requires an explicit choice of the connected host even on Ctrl+click.
 It never selects a network destination. Without a verified endpoint, including
 on a registered machine behind Herdr Core, only copying is available for files.
-NovaScale Browser shares the existing authenticated proxy, profile checks,
+Links opened in NovaScale Browser use its authenticated proxy, profile checks,
 destination restrictions and TLS policy. The menu explains why the in-app
 action is disabled for device-local addresses.
 
@@ -193,12 +193,32 @@ Rotation preserves the viewer owner. Desktop
 passwords use Keystore-backed authenticated encryption bound to the route,
 host and port. Desktop use and native Herdr use have separate Room ledgers.
 
-The browser and optional external clients use an authenticated local proxy
-bound to the device loopback interface. Tailscale destinations use the shared
-node; public internet destinations use the node's ordinary network dial path.
-Browser proxy credentials and saved SSH secrets are encrypted using keys
-protected by Android Keystore. The app keeps its tailnet state in private
-storage and disables upstream remote diagnostic log uploads.
+Browser and Local Proxy use independent authenticated loopback listeners over
+the same embedded node's `Server.Dial`. WebView uses a process-wide HTTP/CONNECT
+rule with implicit bypasses removed. It waits for the active profile's bound
+endpoint and proxy acknowledgement before loading. The browser password and
+challenge realm are generated for each listener and held in memory. Settings
+controls only the external HTTP/CONNECT and SOCKS5 listener. Local Proxy
+credentials and saved SSH secrets use Android Keystore-backed encryption.
+The app keeps tailnet state in private storage and disables upstream remote
+diagnostic log uploads.
+
+Browser windows share the route while each window owns its WebViews. MainActivity
+handles orientation and size changes in place. Stopping the last activity keeps
+an existing browser session for 30 seconds. A profile switch, logout or loss of
+the running node invalidates both listeners and closes their tunnels immediately.
+The browser disposes revoked pages even while the window is stopped.
+
+Background audio extends the existing route while music plays in the active
+tab. It defaults to on when no preference is stored. A saved off choice or a
+read failure keeps playback in the foreground.
+The WebView owns playback and audio focus. The app checks playback state of
+HTML audio elements without exposing a native JavaScript interface or copying
+stream URLs, cookies or titles into Android's media session. A separate
+`mediaPlayback` foreground service supplies generic play, pause and stop
+controls. Pausing allows 30 seconds to resume or move to the next song.
+Stopping, detaching the page or losing the session releases playback ownership.
+This service never enables Local Proxy or extends external sharing.
 
 SSH Keys is an installation-wide library. Tailnet and traditional host
 credentials stay separately scoped. Each new encrypted host record is bound

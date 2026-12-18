@@ -58,7 +58,16 @@ The Android application includes:
 - `russh-sftp 2.3.0` directory browsing plus UTF-8 editing for files up to 2 MiB,
   including automatic editor fallback for unsupported preview formats that
   validate as text.
-- A dedicated Browser tab using an authenticated shared HTTP/CONNECT proxy over the embedded node, alongside SOCKS5 access for external clients. Settings exposes encrypted credentials, automatic/preferred ports with fallback, and optional background sharing. TLS errors are never bypassed; device-local destinations are blocked.
+- Browser uses its own authenticated HTTP/CONNECT proxy over the embedded
+  node. **Settings → Local Proxy** independently offers HTTP/CONNECT and
+  SOCKS5 to other apps. Turning it off leaves Browser connected. Device-local
+  destinations are blocked and TLS errors are always rejected.
+- Rotate fullscreen video or switch away briefly to keep the current page.
+  The browser retains pages for 30 seconds after leaving the app. Music
+  from the current tab keeps playing by default on sites that use HTML
+  audio, including Jellyfin. Use Android media controls to pause or stop it.
+  To pause music when you leave the app, turn off **Settings → Background &
+  notifications → Browser → Play audio in background**.
 - A source/provenance screen with a packaged Ghostty runtime probe.
 
 See [`TESTING.md`](TESTING.md) for the development test matrix and its recorded limits. Passing the Play review does not replace the remaining device and network checks documented there.

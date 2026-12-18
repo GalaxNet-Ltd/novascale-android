@@ -7,6 +7,7 @@ import cc.galaxnet.novascale.ui.NovaPrimaryButton
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,6 +70,11 @@ internal fun ProxySettingsScreen(preferences: AppPreferences, controller: LocalP
     val passwordLabel = stringResource(R.string.proxy_password)
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // Publishing before the permission dialog completes can leave a running
+    // service without its Stop action even after the user grants permission.
+    val sharingPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        model.background(true)
+    }
     fun requestNotificationPermission() { if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.proxy_description))
@@ -105,7 +111,12 @@ internal fun ProxySettingsScreen(preferences: AppPreferences, controller: LocalP
         Text(stringResource(R.string.proxy_apply_description), style = MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(R.string.proxy_background), modifier = Modifier.weight(1f))
-            Switch(settings.background, onCheckedChange = { if (it) requestNotificationPermission(); model.background(it) })
+            Switch(settings.background, onCheckedChange = { enabled ->
+                if (enabled && Build.VERSION.SDK_INT >= 33 &&
+                    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    sharingPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else model.background(enabled)
+            })
         }
         Text(stringResource(R.string.proxy_background_description), style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = { confirmRotate = true }) { Text(stringResource(R.string.proxy_regenerate)) }

@@ -386,7 +386,7 @@ internal fun NovaScaleApp(
         return
     }
     val context = LocalContext.current
-    val proxyController = (context.applicationContext as NovaScaleApplication).localProxy
+    val application = context.applicationContext as NovaScaleApplication
     val billing = (context.applicationContext as NovaScaleApplication).billing
     val proState by billing.manager.state.collectAsStateWithLifecycle()
     cc.galaxnet.novascale.billing.PaywallHost(billing, herdrUsage = { (context.applicationContext as NovaScaleApplication).herdrUsage })
@@ -798,11 +798,11 @@ internal fun NovaScaleApp(
                 .consumeWindowInsets(innerPadding),
         ) {
             // Keep the browser owner alive across app sections. Hidden browser UI
-            // detaches its WebView; the foreground proxy session retains the page.
+            // detaches its WebView while the browser session retains the page.
             if (browserVisible || browserWasOpened) {
                 SideEffect { browserWasOpened = true }
                 cc.galaxnet.novascale.browser.BrowserScreen(
-                    controller = proxyController,
+                    controller = application.browserProxy,
                     model = browserModel,
                     onBrowsingChanged = { browserIsBrowsing = it },
                     visible = browserVisible,
@@ -864,7 +864,7 @@ internal fun NovaScaleApp(
                     onLogin = { navigation.open(AppDestination.Login) },
                 )
                 AppDestination.Versions -> VersionsScreen()
-                AppDestination.ProxySettings -> cc.galaxnet.novascale.browser.ProxySettingsScreen(preferences, proxyController)
+                AppDestination.ProxySettings -> cc.galaxnet.novascale.browser.ProxySettingsScreen(preferences, application.localProxy)
                 AppDestination.Login -> TailnetLoginScreen(
                     tailnet = tailnetBackend,
                     tailnetState = tailnetState,

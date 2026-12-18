@@ -31,30 +31,39 @@ internal fun createBrowserWebView(context: android.content.Context, session: Pro
             if (isCurrent() && host == "127.0.0.1" && realm == session.realm) handler.proceed(session.username, session.password)
             else handler.cancel()
         }
-        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { mainFrameFailed = false; started(); changed(view, null) }
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            if (!isCurrent()) return
+            mainFrameFailed = false
+            started()
+            changed(view, null)
+        }
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             // SPA navigation changes the address without another page-finished callback.
             if (isCurrent()) changed(view, null)
         }
         override fun onPageFinished(view: WebView, url: String) {
+            if (!isCurrent()) return
             changed(view, null)
-            if (!mainFrameFailed && isCurrent() && runCatching { browserUrl(url) }.isSuccess) finished(view, url)
+            if (!mainFrameFailed && runCatching { browserUrl(url) }.isSuccess) finished(view, url)
         }
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
-            if (request.isForMainFrame) { mainFrameFailed = true; changed(view, R.string.browser_open_failed) }
+            if (request.isForMainFrame && isCurrent()) { mainFrameFailed = true; changed(view, R.string.browser_open_failed) }
         }
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (request.isForMainFrame) { mainFrameFailed = true; changed(view, R.string.browser_open_failed) }
+            if (request.isForMainFrame && isCurrent()) { mainFrameFailed = true; changed(view, R.string.browser_open_failed) }
         }
-        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) { mainFrameFailed = true; handler.cancel(); changed(view, R.string.browser_tls_failed) }
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            handler.cancel()
+            if (isCurrent()) { mainFrameFailed = true; changed(view, R.string.browser_tls_failed) }
+        }
     }
     webChromeClient = object : WebChromeClient() {
         override fun onReceivedIcon(view: WebView, icon: Bitmap) {
             if (isCurrent() && icon.width in 1..512 && icon.height in 1..512) favicon(Bitmap.createScaledBitmap(icon, 32, 32, true))
         }
         override fun onShowCustomView(view: android.view.View, callback: CustomViewCallback) { if (isCurrent()) fullscreen(view, callback) else callback.onCustomViewHidden() }
-        override fun onHideCustomView() { fullscreen(null, null) }
-        override fun onReceivedTitle(view: WebView, title: String) { changed(view, null) }
+        override fun onHideCustomView() { if (isCurrent()) fullscreen(null, null) }
+        override fun onReceivedTitle(view: WebView, title: String) { if (isCurrent()) changed(view, null) }
         override fun onProgressChanged(view: WebView, progress: Int) { if (isCurrent()) changed(view, null) }
         override fun onPermissionRequest(request: PermissionRequest) { request.deny() }
         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) { callback.invoke(origin, false, false) }

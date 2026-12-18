@@ -35,6 +35,7 @@ private val Context.novaScaleSettings: DataStore<Preferences> by preferencesData
 )
 
 private val SSH_COMPRESSION = booleanPreferencesKey("ssh_compression")
+internal const val DEFAULT_BROWSER_BACKGROUND_AUDIO = true
 
 // A missing setting defaults to on. An unreadable setting must respect a possible opt-out.
 internal fun Context.sshCompressionPreference(): Flow<Boolean> = novaScaleSettings.data
@@ -72,6 +73,13 @@ internal class AppPreferences(private val context: Context) {
         context.novaScaleSettings.edit { it[PROXY_PORT] = port }
     }
     suspend fun setProxyBackground(enabled: Boolean) { context.novaScaleSettings.edit { it[PROXY_BACKGROUND] = enabled } }
+
+    private val browserAudioKey = booleanPreferencesKey("browser_background_audio")
+    val browserAudio = context.novaScaleSettings.data.map { it[browserAudioKey] ?: DEFAULT_BROWSER_BACKGROUND_AUDIO }
+        .catch { if (it is java.io.IOException) emit(false) else throw it }
+    suspend fun setBrowserAudio(enabled: Boolean) {
+        context.novaScaleSettings.edit { it[browserAudioKey] = enabled }
+    }
 
     enum class DesktopMouseMode { AUTO, SHOWN, HIDDEN }
     private val desktopMouseKey = stringPreferencesKey("desktop_mouse_mode")

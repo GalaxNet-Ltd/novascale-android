@@ -16,12 +16,54 @@ class BrowserPolicyTest {
         assertFalse(session.toString().contains("test-secret"))
     }
 
-    @Test fun disabledDisconnectedAndFailedProxyStatesHaveDistinctRecovery() {
-        assertEquals(BrowserAccess.DISABLED, browserAccess(ProxyUiState(stopReason = ProxyStopReason.DISABLED), "work"))
+    @Test fun browserNeverRequestsExternalProxySharing() {
+        assertEquals(BrowserAccess.FAILED, browserAccess(ProxyUiState(stopReason = ProxyStopReason.DISABLED), "work"))
         assertEquals(BrowserAccess.TAILNET_REQUIRED, browserAccess(ProxyUiState(), "work"))
         assertEquals(BrowserAccess.STARTING, browserAccess(ProxyUiState(stopReason = ProxyStopReason.INACTIVE), "work"))
         assertEquals(BrowserAccess.STARTING, browserAccess(ProxyUiState(ProxyStatus.STARTING), "work"))
         assertEquals(BrowserAccess.FAILED, browserAccess(ProxyUiState(ProxyStatus.FAILED), "work"))
+    }
+
+    @Test fun routeDemandIncludesRetainedTabsAcrossSectionSwitches() {
+        val model = BrowserViewModel()
+        assertFalse(model.needsConnection(visible = false))
+        assertTrue(model.needsConnection(visible = true))
+        model.address("http://dashboard")
+        val first = model.active
+        first.requestedUrl = model.open()
+        model.newTab()
+        assertTrue(model.needsConnection(visible = false))
+        model.close(first)
+        assertFalse(model.needsConnection(visible = false))
+    }
+
+    @Test fun explicitHostOpenWaitsForTheBrowserListenerAndRunsOnce() {
+        val tab = BrowserTab(1)
+        val url = "http://dashboard:3000"
+        tab.pendingOpen = url
+        assertNull(tab.takePendingOpen(BrowserAccess.STARTING, showing = true))
+        assertEquals(url, tab.takePendingOpen(BrowserAccess.READY, showing = true))
+        assertNull(tab.takePendingOpen(BrowserAccess.READY, showing = true))
+        tab.pendingOpen = url
+        assertNull(tab.takePendingOpen(BrowserAccess.STARTING, showing = false))
+        assertNull(tab.takePendingOpen(BrowserAccess.READY, showing = true))
+        tab.pendingOpen = url
+        assertNull(tab.takePendingOpen(BrowserAccess.FAILED, showing = true))
+        assertNull(tab.takePendingOpen(BrowserAccess.READY, showing = true))
+    }
+
+    @Test fun revocationKeepsLastAddressAndRequiresNewNavigation() {
+        val model = BrowserViewModel()
+        val tab = model.active
+        model.address("https://dashboard")
+        tab.requestedUrl = model.open()
+        tab.state.value = tab.state.value.copy(url = "https://dashboard/second", back = true, secure = true)
+        tab.endSession()
+        assertNull(tab.requestedUrl)
+        assertFalse(model.needsConnection(visible = false))
+        assertFalse(tab.state.value.back)
+        assertFalse(tab.state.value.secure)
+        assertEquals("https://dashboard/second", tab.state.value.address)
     }
 
     @Test fun hostSheetPortsChooseSchemeAndPreserveEncodedComponents() {
