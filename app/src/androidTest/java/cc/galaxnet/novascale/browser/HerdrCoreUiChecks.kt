@@ -15,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.core.content.FileProvider
@@ -33,6 +34,7 @@ import cc.galaxnet.novascale.remote.AuthenticationKind
 import cc.galaxnet.novascale.remote.KnownHostStore
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.remote.SshTransport
+import cc.galaxnet.novascale.review.LocalReviewClock
 import cc.galaxnet.novascale.terminalfeature.TerminalSettings
 import cc.galaxnet.novascale.terminalfeature.TerminalThemeCatalog
 import cc.galaxnet.novascale.ui.NovaScaleTheme
@@ -56,6 +58,7 @@ internal object HerdrCoreUiChecks {
         val knownHosts = KnownHostStore(app)
         val previous = knownHosts.fingerprint(config)
         val clock = AtomicLong()
+        val completions = AtomicLong()
         val paywall = PaywallManager(UnavailableBillingStore(), PurchaseVerifier { error("Fixture only") },
             object : EntitlementCache {
                 override suspend fun read(): CachedEntitlement? = null
@@ -95,8 +98,11 @@ internal object HerdrCoreUiChecks {
                 activity.setContent {
                     NovaScaleTheme(darkTheme = false) {
                         Box(Modifier.fillMaxSize().systemBarsPadding()) {
-                            if (visible.value) HerdrScreen(controller, config, TerminalSettings(), TerminalThemeCatalog.default,
-                                onDetach = { visible.value = false }, onClose = { controller.close() })
+                            if (visible.value) CompositionLocalProvider(LocalReviewClock provides clock::get) {
+                                HerdrScreen(controller, config, TerminalSettings(), TerminalThemeCatalog.default,
+                                    onDetach = { visible.value = false }, onClose = { visible.value = false; controller.close() },
+                                    onCompletedWork = { completions.incrementAndGet() })
+                            }
                         }
                     }
                 }
@@ -162,8 +168,9 @@ internal object HerdrCoreUiChecks {
             val originalReceipt = HerdrAlertTarget(original.sessionId, originalTarget)
             val beforeReconnect = invalidations.get()
             clock.addAndGet(15_000)
-            test.runOnMainSync { visible.value = false }
+            click("short Core detach", labeled(R.string.herdr_detach))
             waitFor("detached visit") { usage.state.value.activeVisits == 0 }
+            check(completions.get() == 0L)
             clock.addAndGet(90_000)
             runBlocking { usage.tick() }
             check(usage.state.value.used == 2 && usage.state.value.partialMs == 15_000L)
@@ -367,8 +374,12 @@ internal object HerdrCoreUiChecks {
             }
             // The final free visit is already in use. A real share must resume the same
             // detached Core controller without asking for another slot or pasting input.
-            onMain { visible.value = false }
+            waitFor("active Core frame") { controller.state.value.snapshotTarget != null }
+            test.waitForIdleSync()
+            clock.addAndGet(30_000)
+            click("Core detach before share", labeled(R.string.herdr_detach))
             waitFor("detach before share") { usage.state.value.activeVisits == 0 }
+            check(completions.get() == 1L) { "A completed Core visit on the last free slot should count" }
             val host = runBlocking { app.traditionalHosts.save(null, "Core share fixture", config) }
             val key = herdrProviderKey(host.id, true)
             try {
@@ -403,9 +414,22 @@ internal object HerdrCoreUiChecks {
                 runBlocking { app.traditionalHosts.delete(host) }
             }
             val beforeClose = invalidations.get()
+            test.uiAutomation.withInteractiveWindows {
+                onMain { visible.value = true }
+                waitFor("Core ready to close") {
+                    usage.state.value.activeVisits == 1 && controller.state.value.snapshotTarget != null &&
+                        find(labeled(R.string.herdr_actions)) != null
+                }
+                clock.addAndGet(30_000)
+                click("open Core actions", labeled(R.string.herdr_actions))
+                click("request Core close", labeled(R.string.herdr_close))
+                waitFor("Core close confirmation") { find(labeled(R.string.herdr_close_title)) != null }
+                check(completions.get() == 1L)
+                click("confirm Core close", labeled(R.string.herdr_close))
+                waitFor("Core closed") { !visible.value }
+                check(completions.get() == 2L) { "Confirmed close should count exactly once" }
+            }
             test.runOnMainSync {
-                visible.value = false
-                controller.close()
                 check(!controller.canOpenAlert(receipt))
                 check(invalidations.get() > beforeClose)
             }

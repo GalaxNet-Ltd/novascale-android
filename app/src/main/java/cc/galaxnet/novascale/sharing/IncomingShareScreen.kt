@@ -101,7 +101,7 @@ internal fun IncomingShareScreen(app: NovaScaleApplication, model: ShareModel) {
                 SftpScreen(
                     tailnet = app.tailnetBackend, tailnetState = network.connection, initialConfig = route.config,
                     previewSettings = FilePreviewSettings(), onContentFullScreen = {}, onEditSshSettings = null,
-                    onSessionCloser = model::setFolderCloser, hostId = route.host.id,
+                    onSessionCloser = { close -> model.setFolderCloser { close() } }, hostId = route.host.id,
                     incoming = share, favorite = route.favorite,
                 )
             }

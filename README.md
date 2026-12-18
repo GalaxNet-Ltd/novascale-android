@@ -87,6 +87,14 @@ The Android product-fidelity rules and the iOS-to-Android review backlog are in 
 
 The published application ID is `cc.galaxnet.novascale`.
 
+In the Play edition, open **Settings → About & legal → Feedback** to rate
+NovaScale on Google Play or send feedback by email. The email draft has
+no attachments or session details. After using SSH, Files, Herdr Remote,
+Herdr Core or Remote Desktop on two different days, Free and Pro users may
+see a Google Play review request when they finish work. NovaScale asks
+at most once per version and waits at least 90 days between attempts.
+Community builds omit the [review SDK](third_party/play-review/README.md).
+
 Android Pro uses direct, serverless Google Play billing and a native purchase
 sheet. Its one-time unlock supports ongoing development and expands saved
 tailnets, host groups and daily remote access. The free Play tier includes

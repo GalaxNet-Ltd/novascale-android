@@ -151,6 +151,7 @@ internal object SshRetryChecks {
 
             val showing = mutableStateOf(true)
             val exits = AtomicInteger()
+            val completions = AtomicInteger()
             test.runOnMainSync {
                 activity.enableEdgeToEdge()
                 activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -162,6 +163,7 @@ internal object SshRetryChecks {
                             peer = peer, tailnetState = backend.currentState, initialConfig = corrected,
                             terminalSettings = TerminalSettings(), terminalTheme = TerminalThemeCatalog.default,
                             onTerminalFontSize = {}, onExit = { exits.incrementAndGet(); showing.value = false },
+                            onCompletedWork = { completions.incrementAndGet() },
                             onOpenNewWindow = {}, onEditSshSettings = {},
                         ) else Text("Shell exit fixture complete")
                         } }
@@ -294,9 +296,13 @@ internal object SshRetryChecks {
                     if (pass == 1) group.selectTab(1)
                     exiting.runtime.send("exit 37\r".toByteArray())
                 }
-                awaitCondition { group.tabs.value.none { it.id == exiting.id } }
+                // closeTab updates the group before publishing the registry summary.
+                stage = "remote tab exit ${pass + 1}"
+                awaitCondition {
+                    group.tabs.value.none { it.id == exiting.id } && registry!!.sessions.value.single().tabCount == 1
+                }
                 check(group.selectedTabId.value == 1 && runtime.state.value.connected)
-                check(registry!!.sessions.value.single().tabCount == 1 && exits.get() == 0)
+                check(exits.get() == 0)
             }
             test.runOnMainSync { runtime.send("fixture-drop\r".toByteArray()) }
             awaitCondition { !runtime.state.value.connected && !runtime.state.value.busy }
@@ -305,11 +311,22 @@ internal object SshRetryChecks {
             }
             test.runOnMainSync { runtime.connectIfNeeded(corrected) }
             awaitCondition { runtime.state.value.connected }
+            stage = "explicit detach after connected use"
+            awaitCondition { terminalTop() >= 0 }
+            check(completions.get() == 0) { "Recomposition, background or disconnect counted as user work" }
+            Thread.sleep(10_200)
+            test.runOnMainSync { activity.onBackPressedDispatcher.onBackPressed() }
+            awaitCondition { exits.get() == 1 && registry!!.sessions.value.single().attachedViewCount == 0 }
+            check(completions.get() == 1) { "Connected detach did not count exactly once" }
+            test.runOnMainSync { showing.value = true }
+            awaitCondition { terminalTop() >= 0 }
+            stage = "last remote shell exit"
             test.runOnMainSync { runtime.send("exit\r".toByteArray()) }
-            awaitCondition { exits.get() == 1 }
+            awaitCondition { exits.get() == 2 }
             test.waitForIdleSync()
             check(group.isClosed.value && registry!!.sessions.value.isEmpty()) { "Last exited shell left a session registered" }
-            check(exits.get() == 1) { "Last-tab exit navigated more than once" }
+            check(exits.get() == 2) { "Last-tab exit navigated more than once" }
+            check(completions.get() == 1) { "An automatic exit counted as a user detach" }
         } finally {
             test.runOnMainSync { registry?.close(); scope.cancel() }
             if (originalFingerprint == null) known.forget(wrong) else known.trust(wrong, originalFingerprint)

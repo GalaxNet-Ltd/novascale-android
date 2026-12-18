@@ -134,6 +134,20 @@ internal object SettingsUiChecks {
         }
         back()
         row(R.string.application_license, scroll = false)
+        open(R.string.third_party_notices)
+        awaitNode("packaged notices", scroll = false) { node ->
+            node.config.getOrNull(SemanticsProperties.Text)?.any { "# Third-party notices" in it.text } == true
+        }
+        val modules = app.assets.list("legal/play-review").orEmpty().toSet()
+        check(modules == if (community) emptySet() else setOf("review", "core-common"))
+        for (module in modules) {
+            fun read(name: String) = app.assets.open("legal/play-review/$module/$name").use { it.readBytes() }
+            val license = read("LICENSE")
+            check(license.isNotEmpty() && license.contentEquals(read("third_party_licenses.txt")))
+            check(read("third_party_licenses.json").isNotEmpty())
+        }
+        back()
+        row(R.string.third_party_notices, scroll = false)
         open(R.string.action_back)
         row(R.string.open_source, scroll = false)
     }

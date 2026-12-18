@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.view.KeyEvent
@@ -169,7 +170,9 @@ internal object SftpSymlinkChecks {
                 test.runOnMainSync { model.updateEditor(content); model.saveEditor(closeAfterSave = true) }
                 val saved = await { !it.busy }
                 check(saved.editingPath == null && !saved.editorDirty) { "Link save failed: ${saved.status}" }
+                check(saved.completedRecentWork(SystemClock.elapsedRealtime()))
                 list("/")
+                check(model.state.value.completedWorkAt == null)
                 check(entry(name).isSymbolicLink) { "Save replaced the link itself" }
                 check(read("real-file.txt") == content) { "Save did not update the target" }
             }
@@ -182,6 +185,7 @@ internal object SftpSymlinkChecks {
             test.runOnMainSync { model.updateEditor("must not replace link"); model.saveEditor() }
             check(await { !it.busy }.editorDirty)
             test.runOnMainSync { model.closeEditor() }
+            check(model.state.value.completedWorkAt == null)
             list("/")
             check(entry("I-unresolved-realpath.txt").isSymbolicLink)
             check(read("real-file.txt") == "Saved through E-absolute-file.txt\n")
@@ -191,6 +195,7 @@ internal object SftpSymlinkChecks {
             // Text previews intentionally fall back to the quick editor after
             // downloading, retaining the link pathname for subsequent saves.
             val preview = await { !it.busy && it.editingPath == "/C-relative-file.txt" }
+            check(preview.completedWorkAt == null)
             check(preview.editingText == "Saved through E-absolute-file.txt\n")
             test.runOnMainSync { model.closeEditor() }
             step("download link")
@@ -198,6 +203,12 @@ internal object SftpSymlinkChecks {
             await { it.transfer != null || download.exists() }
             await { !it.busy && it.transfer == null }
             check(download.readText() == "Saved through E-absolute-file.txt\n")
+            check(model.state.value.completedRecentWork(SystemClock.elapsedRealtime()))
+
+            step("upload a document")
+            test.runOnMainSync { model.upload(Uri.fromFile(download)) }
+            val uploaded = await { !it.busy && it.entries.any { entry -> entry.name == download.name } }
+            check(uploaded.completedRecentWork(SystemClock.elapsedRealtime()))
 
             step("unavailable link")
             test.runOnMainSync { model.open(entry("F-dangling")) }
@@ -267,6 +278,7 @@ internal object SftpSymlinkChecks {
                         val status = if (cancel) uiText(R.string.transfer_canceled_status, source.name)
                             else uiText(R.string.sftp_operation_failed)
                         check(finished.status == status)
+                        check(finished.completedWorkAt == null)
                         val exists = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { it.moveToFirst() }
                         check(exists != true) { "Partial document remains after $stage" }
                     }
@@ -333,7 +345,7 @@ internal object SftpSymlinkChecks {
                 transport = SshTransport.DIRECT, tailnetProfileId = null)
             check(known.fingerprint(direct) == null)
             val traditional = runBlocking { app.traditionalHosts.save(null, "SFTP share fixture", direct) }
-            var closeBrowser: (() -> Unit)? = null
+            var closeBrowser: (() -> Boolean)? = null
             try {
                 known.trust(direct, fingerprint)
                 test.runOnMainSync {

@@ -417,6 +417,10 @@ native convention.
 - Back and Up return from Terminal appearance to Terminal and from Version
   or a packaged document to About & legal. Restore the parent list position
   and keyboard focus. Preserve each tab's destination on tab changes.
+- In the Play edition, About & legal groups two independent external actions
+  under Feedback. Open the Play listing for ratings and the email app for
+  feedback. Keep both available to everyone, including Free and Pro users.
+  Leave the Google Play review card unchanged and skip any sentiment survey.
 
 ### Tailnet details and versions
 

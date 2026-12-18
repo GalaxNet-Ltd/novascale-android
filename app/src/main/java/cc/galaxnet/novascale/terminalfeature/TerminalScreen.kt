@@ -95,6 +95,7 @@ import cc.galaxnet.novascale.core.TailnetPeer
 import cc.galaxnet.novascale.remote.HostKeyConfirmationDialog
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.remote.SshTransport
+import cc.galaxnet.novascale.review.rememberReviewThreshold
 import cc.galaxnet.novascale.sharing.IncomingShare
 import cc.galaxnet.novascale.sharing.ShareUploadDialog
 import cc.galaxnet.novascale.terminal.NovaTerminalView
@@ -154,6 +155,7 @@ internal fun TerminalScreen(
     linkOptions: TerminalLinkOptions = TerminalLinkOptions(),
     incoming: IncomingShare? = null,
     shareTarget: ShellShareTarget? = null,
+    onCompletedWork: (() -> Unit)? = null,
 ) {
     val chrome = remember(terminalTheme) { terminalTheme.chromeColors() }
     val group = remember(terminalSessions, sessionKey, initialConfig, shareTarget) {
@@ -192,6 +194,12 @@ internal fun TerminalScreen(
     var terminalView by remember(selectedTabId) { mutableStateOf<NovaTerminalView?>(null) }
     val uploads = controller.uploads
     val upload = key(controller) { uploads?.state?.collectAsStateWithLifecycle()?.value }
+    val usedLongEnough = rememberReviewThreshold(
+        controller, state.inputTarget,
+        active = onCompletedWork != null && routeReady && state.connected && !state.busy &&
+            state.snapshot != null && upload?.busy != true,
+        minimumMs = 10_000L,
+    )
     val pasteOrigin = remember(controller) { Any() }
     val displayed = state.inputTarget?.let { ShellUploadTarget(it, pasteOrigin) }
     fun stillSelected() = (uploads == null || displayed != null) && group.selectedTabId.value == tab.id &&
@@ -250,10 +258,17 @@ internal fun TerminalScreen(
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
     }
-    val detachTerminal: () -> Unit = {
+    fun completedWork(): Boolean {
+        val live = controller.state.value
+        return usedLongEnough() && live.connected && !live.busy && live.inputTarget == state.inputTarget &&
+            uploads?.state?.value?.busy != true
+    }
+    fun leaveTerminal(completed: Boolean) {
         resignTerminalInput()
         onExit()
+        if (completed) onCompletedWork?.invoke()
     }
+    val detachTerminal: () -> Unit = { leaveTerminal(completedWork()) }
 
     TerminalSystemBars(chrome)
 
@@ -370,8 +385,7 @@ internal fun TerminalScreen(
                 NovaDestructiveButton(
                     onClick = {
                         closeSessionRequested = false
-                        resignTerminalInput()
-                        onExit()
+                        detachTerminal()
                         group.closeSession()
                     },
                 ) {
@@ -461,7 +475,8 @@ internal fun TerminalScreen(
                 NovaDestructiveButton(
                     onClick = {
                         tabPendingClose = null
-                        if (group.closeTab(selected.id)) detachTerminal()
+                        val completed = completedWork()
+                        if (group.closeTab(selected.id)) leaveTerminal(completed)
                     },
                 ) {
                     Text(stringResource(R.string.close_tab))

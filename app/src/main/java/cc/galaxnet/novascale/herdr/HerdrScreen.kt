@@ -49,6 +49,7 @@ import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.sharing.IncomingShare
 import cc.galaxnet.novascale.remote.HostKeyConfirmationDialog
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
+import cc.galaxnet.novascale.review.rememberReviewThreshold
 import cc.galaxnet.novascale.terminal.NovaTerminalView
 import cc.galaxnet.novascale.terminalfeature.TerminalLinkOptions
 import cc.galaxnet.novascale.terminalfeature.terminalLinks
@@ -64,6 +65,10 @@ import cc.galaxnet.novascale.ui.NovaTheme
 import cc.galaxnet.novascale.ui.UiText
 import cc.galaxnet.novascale.ui.asString
 import cc.galaxnet.novascale.ui.resolve
+
+private val HerdrState.readyForReview: Boolean
+    get() = connected && !busy && !recovering && !stoppedByService && snapshot != null &&
+        hostKeyPrompt == null && actionError == null
 
 /** The owner retains an attachment on detach and releases it on explicit close. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -82,6 +87,7 @@ internal fun HerdrScreen(
     incoming: IncomingShare? = null,
     browseSessions: Boolean = false,
     retainedTarget: HerdrUploadTarget? = null,
+    onCompletedWork: (() -> Unit)? = null,
 ) {
     val state by androidx.compose.runtime.key(controller) { controller.state.collectAsStateWithLifecycle() }
     if (state.stoppedByService) {
@@ -146,6 +152,10 @@ internal fun HerdrScreen(
     var selectedSession by rememberSaveable(controller) { mutableStateOf("default") }
     var coreSection by remember(controller, state.coreTarget) { mutableStateOf<CoreSection?>(null) }
     val upload by androidx.compose.runtime.key(controller) { controller.uploads.state.collectAsStateWithLifecycle() }
+    val usedLongEnough = rememberReviewThreshold(
+        controller, sessionKey,
+        active = onCompletedWork != null && incoming == null && state.readyForReview && !upload.busy,
+    )
     val showingUpload = upload.busy && controller.uploads.visibleTo(incoming)
     val find = remember(controller, sessionKey, state.connected, state.recovering) { TerminalFind() }
     val linkHandler = androidx.compose.runtime.key(controller, sessionKey,
@@ -179,11 +189,17 @@ internal fun HerdrScreen(
         }
     }
     val uploadClipboardImage: () -> Unit = { controller.uploadClipboardImage(context) }
-    val detach = {
+    fun leaveSession(exit: () -> Unit) {
+        // A resize can briefly invalidate input. Require a live displayed frame at exit.
+        val live = controller.state.value
+        val completed = usedLongEnough() && live.readyForReview && live.actionPending == null &&
+            live.snapshotTarget != null && live.snapshotTarget == displayedTarget && !controller.uploads.state.value.busy
         terminal?.releaseTerminalInput()
         keyboard?.hide()
-        if (reviewing) cancel() else onDetach()
+        exit()
+        if (completed) onCompletedWork?.invoke()
     }
+    val detach = { leaveSession(if (reviewing) cancel else onDetach) }
     val leave = { if (state.sessionName != null) detach() else cancel() }
     BackHandler {
         if (incoming != null && showingUpload) controller.uploads.cancel()
@@ -241,7 +257,7 @@ internal fun HerdrScreen(
     if (closeRequested) AlertDialog(onDismissRequest = { closeRequested = false },
         title = { Text(stringResource(R.string.herdr_close_title)) },
         text = { Text(stringResource(R.string.herdr_close_description)) },
-        confirmButton = { NovaDestructiveButton(onClick = { closeRequested = false; terminal?.releaseTerminalInput(); keyboard?.hide(); onClose() }) {
+        confirmButton = { NovaDestructiveButton(onClick = { closeRequested = false; leaveSession(onClose) }) {
             Text(stringResource(R.string.herdr_close))
         } },
         dismissButton = { TextButton(onClick = { closeRequested = false }) { Text(stringResource(R.string.action_cancel)) } })

@@ -48,6 +48,7 @@ import cc.galaxnet.novascale.billing.ProFeature
 import cc.galaxnet.novascale.core.TailnetConnectionPath
 import cc.galaxnet.novascale.nativecore.DesktopEvent
 import cc.galaxnet.novascale.remote.SshTransport
+import cc.galaxnet.novascale.review.rememberReviewThreshold
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -78,8 +79,15 @@ internal fun rememberDesktopController(target: DesktopTarget): DesktopController
     return controller
 }
 
+private val DesktopController.readyForReview: Boolean
+    get() = busy && resumedAndVisible && picture && switchingTo == null && error == null
+
 @Composable
-internal fun DesktopScreen(controller: DesktopController, exit: () -> Unit) {
+internal fun DesktopScreen(
+    controller: DesktopController,
+    onCompletedWork: (() -> Unit)? = null,
+    exit: () -> Unit,
+) {
     // Only the port survives a presentation change or retry. Leaving the sheet
     // discards the password and the opt-in to save it.
     var port by rememberSaveable(controller) { mutableStateOf<String?>(null) }
@@ -96,8 +104,21 @@ internal fun DesktopScreen(controller: DesktopController, exit: () -> Unit) {
     // reopening setup on top of the visit limit prompt in that frame.
     val paywall by controller.app.billing.manager.request.collectAsStateWithLifecycle()
     if (controller.busy) {
+        val presentation = controller.presentationId
+        val usedLongEnough = rememberReviewThreshold(
+            controller, presentation,
+            active = onCompletedWork != null && paywall == null && controller.readyForReview,
+        )
+        val leaveViewer = {
+            val completed = usedLongEnough() && controller.readyForReview && controller.presentationId == presentation &&
+                controller.target.live(controller.app)
+            exit()
+            if (completed) onCompletedWork?.invoke()
+        }
+        // The viewer's own Back handler dismisses keyboard shortcuts first.
+        BackHandler(onBack = leaveViewer)
         Surface(Modifier.fillMaxSize().imePadding()) {
-            BoxWithConstraints { DesktopViewer(controller, exit, maxHeight) }
+            BoxWithConstraints { DesktopViewer(controller, leaveViewer, maxHeight) }
         }
     } else if (paywall?.feature != ProFeature.DESKTOP_VISITS) key(controller) {
         DesktopConnectionSheet(controller, port.orEmpty(), { port = it }, setupError, exit)

@@ -1,4 +1,7 @@
 import java.net.URI
+import java.util.zip.ZipFile
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.type.ArtifactTypeDefinition
 
 plugins {
     alias(libs.plugins.android.application)
@@ -67,6 +70,51 @@ val syncLegalAssets by tasks.registering(Sync::class) {
     from(rootProject.file("THIRD_PARTY_NOTICES.md"))
     into(generatedLegalAssets.map { it.dir("legal") })
 }
+
+// AGP omits files at the root of an AAR. Keep each SDK's complete notices separate.
+abstract class ExtractReviewNotices : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val archives: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun extract() {
+        val expected = mapOf("review-2.0.2.aar" to "review", "core-common-2.0.4.aar" to "core-common")
+        val files = archives.files.associateBy { it.name }
+        check(files.keys == expected.keys) { "Review the Play SDK notice pins for ${files.keys}" }
+        expected.forEach { (file, module) ->
+            val directory = outputDirectory.dir("legal/play-review/$module").get().asFile
+            directory.mkdirs()
+            ZipFile(files.getValue(file)).use { aar ->
+                for (name in listOf("LICENSE", "third_party_licenses.txt", "third_party_licenses.json")) {
+                    val entry = checkNotNull(aar.getEntry(name)) { "Missing $name in $file" }
+                    check(entry.size > 0) { "Empty $name in $file" }
+                    aar.getInputStream(entry).use { input ->
+                        directory.resolve(name).outputStream().use { input.copyTo(it) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withFlavor("distribution" to "play")) { variant ->
+    val notices = variant.runtimeConfiguration.incoming.artifactView {
+        componentFilter {
+            it is ModuleComponentIdentifier && it.group == "com.google.android.play" &&
+                it.module in setOf("review", "core-common")
+        }
+        attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "aar")
+    }
+    val extract = tasks.register<ExtractReviewNotices>("extract${variant.name.replaceFirstChar { it.uppercase() }}ReviewNotices") {
+        archives.from(notices.files)
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(extract, ExtractReviewNotices::outputDirectory)
+}
+
 val fetchTerminalFonts by tasks.registering(Exec::class) {
     group = "native"
     description = "Fetch checksum-pinned open-source terminal fonts"
@@ -254,13 +302,14 @@ tasks.matching { it.name == "bundlePlayRelease" }.configureEach {
     mustRunAfter(validatePlayRelease)
 }
 
-// Checks the source boundary documented in third_party/play-billing and third_party/lgpl.
+// Checks the source boundary documented in third_party/play-billing, play-review and lgpl.
 // Dependency pin/license changes still require updating that distribution record.
 val validatePlayBillingDistribution by tasks.registering {
     group = "verification"
     doLast {
         check(rootProject.file("LICENSE").readText().contains("Apache License")) { "NovaScale's distribution license record is inconsistent" }
         check(libs.google.play.billing.get().versionConstraint.requiredVersion == "9.1.0") { "Review the new Play SDK license/pin before distribution" }
+        check(libs.google.play.review.get().versionConstraint.requiredVersion == "2.0.2") { "Review the new In-App Review license/pin before distribution" }
         val terminalSources = rootProject.file("terminal-ui/src/main").walkTopDown().filter { it.isFile && it.extension in setOf("kt", "java") }.toList()
         check(terminalSources.isNotEmpty() && terminalSources.all { it.readText().contains("SPDX-License-Identifier: Apache-2.0") }) {
             "The independent terminal implementation must retain its reviewed source license"
@@ -285,6 +334,7 @@ tasks.matching {
 
 dependencies {
     "playImplementation"(libs.google.play.billing)
+    "playImplementation"(libs.google.play.review)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(project(":core-api"))
     implementation(project(":terminal-ui"))

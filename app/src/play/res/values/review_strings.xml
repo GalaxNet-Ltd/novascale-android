@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="review_feedback">Feedback</string>
+    <string name="review_on_play">Rate NovaScale on Google Play</string>
+    <string name="review_email">Send feedback by email</string>
+    <string name="review_store_unavailable">Couldn’t open Google Play. Try again later.</string>
+    <string name="review_email_unavailable">No email app available. You can copy this address and write to %1$s.</string>
+</resources>

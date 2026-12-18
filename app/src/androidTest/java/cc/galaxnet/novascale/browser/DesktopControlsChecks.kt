@@ -20,13 +20,17 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.desktop.DesktopCanvas
 import cc.galaxnet.novascale.desktop.DesktopController
 import cc.galaxnet.novascale.desktop.DesktopScreen
+import cc.galaxnet.novascale.review.LocalReviewClock
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /** Only for the synthetic Windows host in test-desktop.py. No remote desktop pixels are saved. */
 internal class DesktopControlsChecks(
@@ -180,6 +184,9 @@ internal class DesktopControlsChecks(
 
     fun run(port: Int) = automation.withInteractiveWindows {
         lateinit var content: ComposeView
+        val clock = AtomicLong()
+        val exits = AtomicInteger()
+        val completions = AtomicInteger()
         ui {
             // Match the main activity. Legacy Android otherwise consumes IME
             // insets at the decor view before Compose can see them.
@@ -188,7 +195,11 @@ internal class DesktopControlsChecks(
             activity.setContentView(content)
             content.setContent {
                 NovaScaleTheme(darkTheme = true) {
-                    Surface(Modifier.fillMaxSize().systemBarsPadding()) { DesktopScreen(viewer, viewer::cancel) }
+                    Surface(Modifier.fillMaxSize().systemBarsPadding()) {
+                        CompositionLocalProvider(LocalReviewClock provides clock::get) {
+                            DesktopScreen(viewer, onCompletedWork = { completions.incrementAndGet() }) { exits.incrementAndGet() }
+                        }
+                    }
                 }
             }
         }
@@ -205,6 +216,7 @@ internal class DesktopControlsChecks(
             // Check the dock during actual IME resizing and make sure dismissal disarms the shortcut.
             val windows = activity.getString(R.string.desktop_key_windows)
             val earliestSwitch = SystemClock.elapsedRealtime() + 6_500
+            clock.addAndGet(30_000)
             checkZoomedToolbar(content)
             click(R.string.desktop_mouse)
             val grip = activity.getString(R.string.desktop_pointer)
@@ -262,6 +274,15 @@ internal class DesktopControlsChecks(
             click(R.string.desktop_display, 1, 320, 240)
             presented(0)
             check(viewer.error == null)
+            // Record both exit paths without tearing down the fixture between them.
+            test.waitForIdleSync()
+            clock.addAndGet(29_999)
+            click(R.string.desktop_exit)
+            waitFor("viewer close") { exits.get() == 1 }
+            check(completions.get() == 0) { "The previous display counted toward the new presentation" }
+            clock.incrementAndGet()
+            ui { (activity as ComponentActivity).onBackPressedDispatcher.onBackPressed() }
+            check(exits.get() == 2 && completions.get() == 1) { "Back after a visible session should count once" }
         } finally {
             ui { viewer.cancel(); content.disposeComposition() }
         }

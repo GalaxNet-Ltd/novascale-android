@@ -1,5 +1,49 @@
 # NovaScale Android MVP Test Guide
 
+## Play reviews and feedback
+
+Run `./gradlew :app:testPlayDebugUnitTest :app:testCommunityDebugUnitTest`.
+`RateManagerTest` uses a temporary preferences file, virtual time and fake
+review requests. It checks repeated use, competing returns, version and
+date limits, manual visits and an unavailable or slow Play Store. It also
+checks Back from host details to Home during both the idle delay and a
+lookup, and a failed lookup after midnight. The `ssh-retry` and `sftp-links` fixtures below check
+which terminal and file operations count. The Herdr Remote `--ui`, Herdr
+Core and `scripts/test-desktop.py` fixtures use a controlled clock and
+count completion callbacks without invoking Play.
+
+- On Play debug, open **Settings → About & legal → Feedback**. Verify both
+  actions with touch and a keyboard. Rate opens the listing for
+  `cc.galaxnet.novascale`, with an HTTPS fallback when the Play app is absent.
+  Email opens an empty draft to the support address. With no email handler,
+  the address should be selectable. Test English and both Chinese locales.
+  Community must omit the group and Play review dependency.
+- The `settings-ui` fixture opens Third-party notices and checks the Play
+  SDK notice files. In the Play APK, compare each `LICENSE`,
+  `third_party_licenses.txt` and `third_party_licenses.json` in
+  `assets/legal/play-review/{review,core-common}/` with its resolved AAR.
+  Community should contain neither directory.
+- Automatic requests are disabled on debug builds. Use a separate eligible
+  account and a [Play internal test install](https://developer.android.com/guide/playcore/in-app-review/test)
+  for the actual card. Use the main window. On two different local days,
+  finish any combination of these tasks.
+  - Detach or close a ready SSH terminal after 10 seconds of connected foreground use.
+  - Return from Files within two minutes of completing a user upload, download or editor save.
+  - Detach or confirm Close in Herdr Remote or Core after 30 seconds connected in the foreground.
+  - Use Close or Back in Remote Desktop after 30 seconds of visible video on one display.
+- Check both Free and Pro. Short visits must never add up for reviews.
+  Pausing, reconnecting, switching displays or opening an upgrade sheet
+  should require a fresh interval. Dismissing a keyboard, cancelling Close,
+  hitting a visit limit or leaving desktop setup should never count.
+- Expect no prompt on day one. On the next qualifying return leave the
+  host or Home screen idle. A second interaction, keyboard, dialog, navigation
+  or backgrounding should prevent a late launch. Reopening the app alone must
+  never prompt. Test a failed connection, preview, cancelled transfer, remote
+  exit, incoming share, checkout and profile switch as negative cases.
+- Dismiss without posting. Check the session still works and the same version
+  does not ask again. Test manual visits on a separate install because they
+  start the same cooldown. Play controls display and reports no review outcome.
+
 ## Receive an Android share
 
 Use a disposable device with matching debug and instrumentation APKs.

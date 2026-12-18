@@ -105,6 +105,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -134,6 +135,8 @@ import cc.galaxnet.novascale.files.SftpScreen
 import cc.galaxnet.novascale.files.FilePreviewSettings
 import cc.galaxnet.novascale.files.FilePreviewSettingsViewModel
 import cc.galaxnet.novascale.files.FilePreviewSizeLimit
+import cc.galaxnet.novascale.review.ReviewSettings
+import cc.galaxnet.novascale.review.rememberReviewOnReturn
 import cc.galaxnet.novascale.nativecore.ghosttyTerminalProbe
 import cc.galaxnet.novascale.nativecore.rustCoreBuildInfo
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
@@ -465,7 +468,7 @@ internal fun NovaScaleApp(
     val tailnetPeers = tailnetUiState.peers
     val currentTailnetProfile = selectedProfileId
     val terminalSessionSummaries by terminalSessions.sessions.collectAsStateWithLifecycle()
-    var closeSftpSession by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var closeSftpSession by remember { mutableStateOf<(() -> Boolean)?>(null) }
     var sftpContentFullScreen by remember { mutableStateOf(false) }
     var sftpTransport by remember { mutableStateOf(SshTransport.TAILNET) }
 
@@ -530,13 +533,22 @@ internal fun NovaScaleApp(
         }
     }
 
+    var showTailnetSheet by remember { mutableStateOf(false) }
+    var webAccessPeer by remember { mutableStateOf<TailnetPeer?>(null) }
+    val onCompletedWork = rememberReviewOnReturn(
+        navigation,
+        blocked = showHostFilter || groupHost != null || showTailnetSheet || webAccessPeer != null ||
+            profilesState.busy || profilesState.error != null || proState.purchasing || tailnetState is TailnetState.Failed,
+    )
+
     fun goBack() {
         if (navigationState.desktop != null) {
             navigation.dismissDesktop()
             return
         }
-        if (destination is AppDestination.Files || destination is AppDestination.TraditionalFiles) {
-            closeSftpSession?.invoke()
+        val leavingFiles = destination is AppDestination.Files || destination is AppDestination.TraditionalFiles
+        val completed = leavingFiles && closeSftpSession?.invoke() == true
+        if (leavingFiles) {
             closeSftpSession = null
             sftpContentFullScreen = false
         }
@@ -553,6 +565,7 @@ internal fun NovaScaleApp(
             AppDestination.Login -> if (section == AppSection.SETTINGS) AppDestination.TailnetDetails else null
             else -> current.settingsParent()
         })
+        if (completed) onCompletedWork?.invoke()
     }
 
     fun openTerminal(peer: TailnetPeer) {
@@ -601,8 +614,6 @@ internal fun NovaScaleApp(
     BackHandler(enabled = destination != null, onBack = ::goBack)
 
     val browserModel: cc.galaxnet.novascale.browser.BrowserViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    var showTailnetSheet by remember { mutableStateOf(false) }
-    var webAccessPeer by remember { mutableStateOf<TailnetPeer?>(null) }
     var replayOnboarding by rememberSaveable { mutableStateOf(false) }
     if (BuildConfig.DEBUG && replayOnboarding) {
         androidx.compose.ui.window.Dialog(onDismissRequest = { replayOnboarding = false },
@@ -812,7 +823,7 @@ internal fun NovaScaleApp(
                 )
             }
             if (desktop != null) {
-                DesktopScreen(desktop, navigation::dismissDesktop)
+                DesktopScreen(desktop, onCompletedWork, exit = navigation::dismissDesktop)
                 if (desktop.busy) return@Box
             }
             when (val current = destination) {
@@ -955,6 +966,7 @@ internal fun NovaScaleApp(
                     onTerminalFontSize = terminalSettingsViewModel::setFontSize,
                     onKeyOrder = terminalSettingsViewModel::setKeyOrder,
                     onExit = { navigation.open(AppDestination.TraditionalHostDetail(current.host)) },
+                    onCompletedWork = onCompletedWork,
                     onOpenNewWindow = { context.startActivity(TerminalWindowIntent.create(context, current.peer, current.sessionKey)) },
                     onEditSshSettings = { navigation.open(SshEditor.Traditional(current.host)) },
                 ) }
@@ -985,6 +997,7 @@ internal fun NovaScaleApp(
                         onKeyOrder = terminalSettingsViewModel::setKeyOrder,
                         onEditSshSettings = { navigation.open(SshEditor.Traditional(current.host)) },
                         onDetach = { navigation.open(AppDestination.TraditionalHostDetail(current.host)) },
+                        onCompletedWork = onCompletedWork,
                         onClose = {
                             herdrControllers.remove(current.controllerKey)?.controller?.close()
                             navigation.open(AppDestination.TraditionalHostDetail(current.host))
@@ -1011,6 +1024,7 @@ internal fun NovaScaleApp(
                                 if (current.core) PendingHostAction.HERDR_CORE else PendingHostAction.HERDR))
                         },
                         onDetach = { navigation.open(AppDestination.Host(current.peer)) },
+                        onCompletedWork = onCompletedWork,
                         onClose = {
                             herdrControllers.remove(current.controllerKey)?.controller?.close()
                             navigation.open(AppDestination.Host(current.peer))
@@ -1036,6 +1050,7 @@ internal fun NovaScaleApp(
                     onExit = {
                         navigation.open(if (current.returnToHost) AppDestination.Host(current.peer) else null)
                     },
+                    onCompletedWork = onCompletedWork,
                     onOpenNewWindow = {
                         context.startActivity(
                             TerminalWindowIntent.create(context, current.peer, current.sessionKey),
@@ -2592,6 +2607,7 @@ private fun SourceScreen(
             SettingsDestinationRow(R.string.versions_title, NovaIcons.Version, NovaTheme.colors.statusInfo,
                 BuildConfig.VERSION_NAME, onVersions)
         }
+        ReviewSettings()
         SettingsGroup(R.string.section_legal) {
             AboutLink(R.string.privacy_policy, NovaIcons.Privacy, NovaTheme.colors.menuPrimary, BuildConfig.PRIVACY_POLICY_URL)
             SettingsDivider()
@@ -2660,26 +2676,23 @@ private fun SourceScreen(
 private fun LegalDocumentScreen(document: PackagedLegalDocument) {
     val context = LocalContext.current
     val loadFailure = stringResource(R.string.legal_document_load_failed)
-    val content = remember(context, document, loadFailure) {
-        runCatching {
-            context.assets.open(document.assetPath).bufferedReader().use { it.readText() }
-        }.getOrElse {
-            loadFailure
+    val content by produceState<List<String>>(emptyList(), context, document, loadFailure) {
+        value = try {
+            withContext(Dispatchers.IO) { document.sections(context.assets) }
+        } catch (_: java.io.IOException) {
+            listOf(loadFailure)
         }
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(NovaSpacing.screenMargin),
-    ) {
-        SelectionContainer {
-            Text(
-                text = content,
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                color = NovaTheme.colors.textPrimary,
-            )
+    SelectionContainer {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(NovaSpacing.screenMargin)) {
+            items(content) { section ->
+                Text(
+                    text = section,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = NovaTheme.colors.textPrimary,
+                )
+            }
         }
     }
 }

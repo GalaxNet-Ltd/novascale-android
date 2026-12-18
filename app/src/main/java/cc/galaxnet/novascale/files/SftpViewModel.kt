@@ -11,6 +11,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.lifecycle.ViewModel
@@ -123,7 +124,13 @@ internal data class SftpConnectionState(
     val security: SshSecurity? = null,
     val canonicalPath: String? = null,
     val shareResult: UiText? = null,
+    val completedWorkAt: Long? = null,
 ) {
+    fun completedRecentWork(now: Long): Boolean =
+        connected && !busy && transfer == null && preview == null && editingPath == null &&
+            !editorDirty && hostKeyPrompt == null && completedWorkAt != null &&
+            now - completedWorkAt in 0L until 120_000L
+
     val displayedEntries: List<SftpEntry>
         get() = filterAndSortSftpEntries(entries, searchText, showHiddenFiles, sortOrder)
 }
@@ -228,6 +235,7 @@ internal class SftpViewModel(
         val normalized = normalizeRemotePath(path)
         mutableState.value = mutableState.value.copy(
             status = uiText(R.string.sftp_status_loading, normalized),
+            completedWorkAt = null,
             busy = true,
             canonicalPath = null,
         )
@@ -235,6 +243,7 @@ internal class SftpViewModel(
     }
 
     fun open(entry: SftpEntry) {
+        clearCompletedWork()
         if (rejectUnavailableLink(entry)) return
         if (entry.isDirectory) {
             mutableState.value = mutableState.value.copy(searchText = "")
@@ -246,6 +255,10 @@ internal class SftpViewModel(
             )
             runNativeCommand { read(entry.path) }
         }
+    }
+
+    private fun clearCompletedWork() {
+        if (state.value.completedWorkAt != null) mutableState.value = state.value.copy(completedWorkAt = null)
     }
 
     private fun rejectUnavailableLink(entry: SftpEntry): Boolean {
@@ -272,6 +285,7 @@ internal class SftpViewModel(
     }
 
     fun create(name: String, directory: Boolean): UiText? {
+        clearCompletedWork()
         val error = validateSftpName(name)
         if (error != null) return error
         val path = joinRemotePath(mutableState.value.currentPath, name.trim())
@@ -289,6 +303,7 @@ internal class SftpViewModel(
     }
 
     fun rename(entry: SftpEntry, newName: String): UiText? {
+        clearCompletedWork()
         val error = validateSftpName(newName)
         if (error != null) return error
         val destination = joinRemotePath(parentRemotePath(entry.path), newName.trim())
@@ -302,6 +317,7 @@ internal class SftpViewModel(
     }
 
     fun delete(entry: SftpEntry) {
+        clearCompletedWork()
         mutableState.value = mutableState.value.copy(
             status = uiText(R.string.sftp_status_deleting, entry.name),
             busy = true,
@@ -375,6 +391,7 @@ internal class SftpViewModel(
     }
 
     fun upload(uri: Uri) {
+        clearCompletedWork()
         viewModelScope.launch(Dispatchers.IO) {
             val metadata = runCatching { contentResolver.documentMetadata(uri) }.getOrElse { error ->
                 update {
@@ -424,6 +441,7 @@ internal class SftpViewModel(
     }
 
     fun download(entry: SftpEntry, destination: Uri) {
+        clearCompletedWork()
         if (rejectUnavailableLink(entry)) return
         check(!entry.isDirectory)
         val session = nativeSession ?: return
@@ -474,12 +492,16 @@ internal class SftpViewModel(
             }
             if (pendingDownload === request) {
                 pendingDownload = null
-                mutableState.value = state.value.copy(status = status, busy = false, transfer = null)
+                // The provider must have accepted close as well as the native transfer.
+                val completed = saved && state.value.transfer?.canceling == false
+                mutableState.value = state.value.copy(status = status, busy = false, transfer = null,
+                    completedWorkAt = if (completed) SystemClock.elapsedRealtime() else null)
             }
         }
     }
 
     fun preview(entry: SftpEntry, maximumBytes: Long?) {
+        clearCompletedWork()
         if (rejectUnavailableLink(entry)) return
         check(!entry.isDirectory)
         closePreview()
@@ -604,7 +626,7 @@ internal class SftpViewModel(
     }
 
     fun updateEditor(text: String) {
-        mutableState.value = mutableState.value.copy(editingText = text, editorDirty = true)
+        mutableState.value = mutableState.value.copy(editingText = text, editorDirty = true, completedWorkAt = null)
     }
 
     fun closeEditor() {
@@ -761,7 +783,7 @@ internal class SftpViewModel(
     private suspend fun handleList(event: NativeEvent, session: NativeSession, link: SftpLink?, favorite: SftpFavorite?) {
         val payload = event.payload ?: return
         payload.errorOrNull()?.let { error ->
-            update { it.copy(status = error.asUiText(), busy = false) }
+            update { it.copy(status = error.asUiText(), busy = false, completedWorkAt = null) }
             return
         }
         val listed = payload.optString("path", "/")
@@ -850,6 +872,8 @@ internal class SftpViewModel(
                 editingPath = if (shouldCloseEditor) null else it.editingPath,
                 editingText = if (shouldCloseEditor) "" else it.editingText,
                 editorDirty = if (error == null) false else it.editorDirty,
+                completedWorkAt = if (error == null && it.editorDirty && payload.opt("saved") == true &&
+                    payload.opt("path") == it.editingPath) SystemClock.elapsedRealtime() else null,
             )
         }
     }
@@ -996,7 +1020,12 @@ internal class SftpViewModel(
             else -> uiText(R.string.upload_complete, transfer.fileName)
         }
         if (error == null && !canceled) {
-            update { it.copy(status = status, busy = true, transfer = null) }
+            update {
+                val completed = it.transfer?.requestId == requestId && !it.transfer.canceling &&
+                    payload.opt("complete") == true
+                it.copy(status = status, busy = true, transfer = null,
+                    completedWorkAt = if (completed) SystemClock.elapsedRealtime() else null)
+            }
             session.list(mutableState.value.currentPath)
         } else {
             update { it.copy(status = status, busy = false, transfer = null) }

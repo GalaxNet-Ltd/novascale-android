@@ -113,7 +113,7 @@ internal fun SftpScreen(
     tailnetState: TailnetState,
     initialConfig: RemoteConnectionConfig,
     previewSettings: FilePreviewSettings,
-    onSessionCloser: ((() -> Unit) -> Unit),
+    onSessionCloser: ((() -> Boolean) -> Unit),
     onContentFullScreen: (Boolean) -> Unit,
     onEditSshSettings: (() -> Unit)?,
     hostId: String = "",
@@ -134,7 +134,11 @@ internal fun SftpScreen(
     val state by model.state.collectAsStateWithLifecycle()
 
     DisposableEffect(model) {
-        onSessionCloser(model::leaveScreen)
+        onSessionCloser {
+            val completed = model.state.value.completedRecentWork(android.os.SystemClock.elapsedRealtime())
+            model.leaveScreen()
+            completed
+        }
         onDispose { onContentFullScreen(false) }
     }
     LaunchedEffect(state.preview != null, state.editingPath != null) {

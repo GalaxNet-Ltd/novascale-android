@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.core.graphics.ColorUtils
@@ -38,6 +39,7 @@ import cc.galaxnet.novascale.herdr.HerdrController
 import cc.galaxnet.novascale.herdr.HerdrScreen
 import cc.galaxnet.novascale.terminal.NovaTerminalView
 import cc.galaxnet.novascale.remote.*
+import cc.galaxnet.novascale.review.LocalReviewClock
 import cc.galaxnet.novascale.terminalfeature.TerminalSettings
 import cc.galaxnet.novascale.terminalfeature.TerminalThemeCatalog
 import cc.galaxnet.novascale.ui.NovaScaleTheme
@@ -55,6 +57,8 @@ internal object HerdrLiveUiChecks {
         val backend = app.tailnetBackend
         var ledger: HerdrUsageRecord? = null
         val usageClock = java.util.concurrent.atomic.AtomicLong(0)
+        val reviewClock = java.util.concurrent.atomic.AtomicLong(0)
+        val completions = java.util.concurrent.atomic.AtomicInteger(0)
         val paywall = PaywallManager(UnavailableBillingStore(), PurchaseVerifier { error("Fixture only") },
             object : EntitlementCache {
                 override suspend fun read(): CachedEntitlement? = null
@@ -329,9 +333,11 @@ internal object HerdrLiveUiChecks {
                 activity.setContent { NovaScaleTheme(darkTheme = false) {
                     // Match the app scaffold. Only the keyboard owner consumes IME insets.
                     Box(Modifier.fillMaxSize().systemBarsPadding()) {
-                        if (showing.value) HerdrScreen(controller, config, appearance.value, theme.value,
-                            onDetach = { showing.value = false }, onClose = { controller.close(); showing.value = false }, hostName = "Local Herdr fixture")
-                        else Text("Detached fixture")
+                        if (showing.value) CompositionLocalProvider(LocalReviewClock provides reviewClock::get) {
+                            HerdrScreen(controller, config, appearance.value, theme.value,
+                                onDetach = { showing.value = false }, onClose = { controller.close(); showing.value = false },
+                                hostName = "Local Herdr fixture", onCompletedWork = { completions.incrementAndGet() })
+                        } else Text("Detached fixture")
                     }
                 } }
             }
@@ -674,8 +680,10 @@ internal object HerdrLiveUiChecks {
                     controller.send("python3 nova_fixture_scroll.py $pass\r".toByteArray(), controller.state.value.snapshotTarget)
                 }
                 until("latest fixture output $pass") { controller.state.value.snapshot?.accessibleText()?.contains(marker) == true }
+                reviewClock.addAndGet(if (pass == 0) 30_000L else 29_999L)
                 click(activity.getString(R.string.herdr_detach))
                 until("detach UI") { find("Detached fixture") != null }
+                check(completions.get() == 1) { "Only the 30-second Herdr detach should count" }
                 check(controller.state.value.connected) { "Detach closed the connection" }
                 until("remote client scrolled the hidden pane $pass") {
                     val text = controller.state.value.snapshot?.accessibleText().orEmpty()
@@ -713,8 +721,10 @@ internal object HerdrLiveUiChecks {
                 java.io.File(activity.cacheDir, "round2-herdr-live.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                 bitmap.recycle()
             }
+            reviewClock.addAndGet(30_000)
             click(activity.getString(R.string.cd_close_terminal))
             click(activity.getString(R.string.action_cancel))
+            check(completions.get() == 1) { "Cancelling close counted as completed work" }
             check(controller.state.value.connected) { "Cancelling close disconnected" }
             // Enter through Share while the TUI is still open. Browse the saved
             // host to rediscover the running session without replacing it.
@@ -750,10 +760,16 @@ internal object HerdrLiveUiChecks {
                 until("dismiss share") { controller.uploads.state.value.idle }
                 click(activity.getString(R.string.herdr_detach))
                 until("return from TUI share") { activity.hasWindowFocus() }
+                check(completions.get() == 1) { "An incoming share counted as a session exit" }
             } finally {
                 test.runOnMainSync { app.herdrControllers.remove(host.id) }
                 runBlocking { app.traditionalHosts.delete(host) }
             }
+            ready()
+            reviewClock.addAndGet(30_000)
+            test.runOnMainSync { controller.stopFromService() }
+            until("service stop leaves the viewer") { !showing.value }
+            check(completions.get() == 1) { "An automatic service stop counted as a user exit" }
         } finally {
             if (checkService) {
                 test.runOnMainSync { app.herdrControllers.remove(name) }

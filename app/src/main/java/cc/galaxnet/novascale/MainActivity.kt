@@ -13,8 +13,24 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import kotlinx.coroutines.Job
 
 open class MainActivity : ComponentActivity() {
+    // A return to the host is only idle until the next touch, scroll, key or pause.
+    internal var pendingReview: Job? = null
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        pendingReview?.cancel()
+        pendingReview = null
+    }
+
+    override fun onPause() {
+        pendingReview?.cancel()
+        pendingReview = null
+        super.onPause()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         (application as NovaScaleApplication).terminalAlerts.consumeIntent(intent)

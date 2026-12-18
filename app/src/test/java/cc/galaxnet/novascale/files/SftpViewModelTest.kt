@@ -15,6 +15,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SftpViewModelTest {
+    @Test
+    fun completedWorkRequiresARecentIdleConnectedSession() {
+        val ready = SftpConnectionState(connected = true, completedWorkAt = 500L)
+        assertTrue(ready.completedRecentWork(500L))
+        assertTrue(ready.completedRecentWork(120_499L))
+        assertFalse(ready.completedRecentWork(120_500L))
+        assertFalse(ready.completedRecentWork(499L))
+        assertFalse(ready.copy(completedWorkAt = null).completedRecentWork(500L))
+        assertFalse(ready.copy(connected = false).completedRecentWork(500L))
+        assertFalse(ready.copy(busy = true).completedRecentWork(500L))
+        assertFalse(ready.copy(editingPath = "/test").completedRecentWork(500L))
+        assertFalse(ready.copy(editorDirty = true).completedRecentWork(500L))
+        val transfer = SftpTransfer("id", SftpTransferDirection.DOWNLOAD, "file")
+        assertFalse(ready.copy(transfer = transfer).completedRecentWork(500L))
+    }
+
     private val entries = listOf(
         entry("zeta.txt", size = 12, modifiedAt = 20),
         entry(".secret", size = 2, modifiedAt = 30),

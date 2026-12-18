@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="review_feedback">意見回饋</string>
+    <string name="review_on_play">在 Google Play 上為 NovaScale 評分</string>
+    <string name="review_email">透過電子郵件提供意見</string>
+    <string name="review_store_unavailable">無法開啟 Google Play，請稍後再試。</string>
+    <string name="review_email_unavailable">沒有可用的郵件應用程式。你可以複製地址並寄信至 %1$s。</string>
+</resources>
