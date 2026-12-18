@@ -1057,6 +1057,9 @@ internal class HerdrController(
         try {
             while (kotlin.coroutines.coroutineContext.isActive) {
                 val event = active.pollEvent() ?: continue
+                // Native Herdr already discarded input for an outdated target. Late
+                // scroll events are routine. Never replay them or interrupt the user.
+                if (event.type == "herdr_input_stale") continue
                 val navigation = if (event.type == "herdr_projection") event.payload?.let(HerdrNavigation::parse) else null
                 val inventory = if (core && event.type == "herdr_core_inventory") HerdrCoreInventory.parse(event.payload) else null
                 val snapshot = if (event.type in setOf("ready", "snapshot_changed", "herdr_action_result", "herdr_health")) {
@@ -1152,7 +1155,6 @@ internal class HerdrController(
                             snapshotTarget = snapshot.second?.let { HerdrInputTarget(active.id, it) },
                         )
                         "clipboard_write" -> event.payload?.optString("text")?.takeIf { it.isNotEmpty() && it.length <= 1024 * 1024 }?.let { mutableClipboardWrites.tryEmit(it) }
-                        "herdr_input_stale" -> mutableNotices.tryEmit(uiText(R.string.herdr_input_stale))
                         "host_key_unknown", "host_key_changed" -> event.fingerprint?.let { fingerprint ->
                             mutableState.value = mutableState.value.copy(
                                 status = uiText(if (event.type == "host_key_changed") R.string.host_key_changed_warning else R.string.host_key_confirmation),

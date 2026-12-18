@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -51,6 +52,7 @@ import cc.galaxnet.novascale.remote.HostKeyConfirmationDialog
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.review.rememberReviewThreshold
 import cc.galaxnet.novascale.terminal.NovaTerminalView
+import cc.galaxnet.novascale.terminal.hasPhysicalKeyboard
 import cc.galaxnet.novascale.terminalfeature.TerminalLinkOptions
 import cc.galaxnet.novascale.terminalfeature.terminalLinks
 import cc.galaxnet.novascale.terminalfeature.TerminalAccessoryKeyboard
@@ -129,6 +131,7 @@ internal fun HerdrScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer); controller.setPresented(owner, false) }
     }
     val keyboard = LocalSoftwareKeyboardController.current
+    val physicalKeyboard = LocalConfiguration.current.hasPhysicalKeyboard
     val imeVisible = WindowInsets.isImeVisible
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val chrome = remember(theme) { theme.chromeColors() }
@@ -141,8 +144,8 @@ internal fun HerdrScreen(
     // A resize can temporarily invalidate the frame. Keep the custom panel through
     // that gap, but never carry it across a session, pane or recovery boundary.
     val panel = remember(controller, sessionKey, state.navigation.focusedPaneId,
-        state.recovering, state.connected) { TerminalPanelState() }
-    val accessoryVisible = (imeVisible || panel.active) && terminalFocused
+        state.recovering, state.connected, physicalKeyboard) { TerminalPanelState() }
+    val accessoryVisible = !physicalKeyboard && (imeVisible || panel.active) && terminalFocused
     var displayedTarget by remember(controller) { mutableStateOf<HerdrInputTarget?>(null) }
     var closeRequested by remember { mutableStateOf(false) }
     var control by remember(panel) { mutableStateOf(false) }
@@ -213,12 +216,12 @@ internal fun HerdrScreen(
     // Opening the IME invalidates the displayed input frame during a resize. Defer it
     // until the incoming upload and its optional paste have both finished.
     val deferFocus = incoming != null && (reviewing || !upload.idle)
-    LaunchedEffect(terminal, windowFocused, state.connected, state.recovering, state.snapshotTarget != null, deferFocus) {
+    LaunchedEffect(terminal, windowFocused, state.connected, state.recovering, state.snapshotTarget != null, deferFocus, physicalKeyboard) {
         val view = terminal ?: return@LaunchedEffect
         if (deferFocus || (incoming != null && !controller.uploads.state.value.idle)) return@LaunchedEffect
-        if (!find.active && windowFocused && state.connected && !state.recovering && state.snapshotTarget != null && initialInputView !== view) {
-            // Like iOS's first-responder request, activate once per presentation.
-            // Later IME dismissals and foreground returns must not reopen it.
+        if (!find.active && windowFocused && state.connected && !state.recovering && state.snapshotTarget != null &&
+            (physicalKeyboard || initialInputView !== view)) {
+            // Refocus physical keys after attachment. Only open the IME once per presentation.
             initialInputView = view
             view.requestTerminalInput()
         }
@@ -397,6 +400,9 @@ internal fun HerdrScreen(
                         factory = { NovaTerminalView(it).also { view -> terminal = view } },
                         update = { view ->
                             terminal = view
+                            // Herdr Remote enables mouse reporting even at an ordinary shell prompt.
+                            view.preferLocalTouchSelection = !controller.core
+                            view.hardwareKeyboardConnected = physicalKeyboard
                             view.setOnFocusChangeListener { _, focused -> terminalFocused = focused }
                             terminalFocused = view.isFocused
                             view.applyAppearance(

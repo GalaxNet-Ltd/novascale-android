@@ -18,7 +18,6 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -35,6 +34,7 @@ import cc.galaxnet.novascale.HerdrAttachment
 import cc.galaxnet.novascale.NovaScaleApplication
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.asPeer
+import cc.galaxnet.novascale.core.TerminalCellPosition
 import cc.galaxnet.novascale.herdr.HerdrController
 import cc.galaxnet.novascale.herdr.HerdrScreen
 import cc.galaxnet.novascale.terminal.NovaTerminalView
@@ -46,6 +46,7 @@ import cc.galaxnet.novascale.ui.NovaScaleTheme
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import cc.galaxnet.novascale.billing.*
+import cc.galaxnet.novascale.ui.configureNovaWindow
 import java.io.File
 
 /** Only used with scripts/test-herdr-native.py's private SSH/XDG fixture. */
@@ -76,6 +77,7 @@ internal object HerdrLiveUiChecks {
         val knownHosts = KnownHostStore(test.targetContext)
         val previousKey = knownHosts.fingerprint(config)
         val showing = mutableStateOf(true)
+        val physicalKeyboard = mutableStateOf(true)
         val notifications = app.getSystemService(NotificationManager::class.java)
         val checkService = recovery && notifications.areNotificationsEnabled()
         val originalPreference = runBlocking { app.preferences.keepTerminalSessionsInBackground.first() }
@@ -327,13 +329,13 @@ internal object HerdrLiveUiChecks {
             test.runOnMainSync {
                 // Match MainActivity so the IME resizes the production screen
                 // instead of intercepting swipes in a covered terminal area.
-                activity.enableEdgeToEdge()
+                activity.configureNovaWindow()
                 activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 controller.connect(config, executable, name)
                 activity.setContent { NovaScaleTheme(darkTheme = false) {
                     // Match the app scaffold. Only the keyboard owner consumes IME insets.
                     Box(Modifier.fillMaxSize().systemBarsPadding()) {
-                        if (showing.value) CompositionLocalProvider(LocalReviewClock provides reviewClock::get) {
+                        if (showing.value) CompositionLocalProvider(LocalReviewClock provides reviewClock::get, keyboardConfiguration(physicalKeyboard.value)) {
                             HerdrScreen(controller, config, appearance.value, theme.value,
                                 onDetach = { showing.value = false }, onClose = { controller.close(); showing.value = false },
                                 hostName = "Local Herdr fixture", onCompletedWork = { completions.incrementAndGet() })
@@ -348,12 +350,9 @@ internal object HerdrLiveUiChecks {
             check(usage.state.value.used == 1) { "Connected foreground usage was not charged" }
             val visitId = checkNotNull(ledger).visits.keys.single()
             focusedTerminal()
-            // Phone keyboards open on entry. Emulator/attached alphabetic
-            // keyboards may keep the IME hidden; neither may leave an orphan row.
-            val hardwareKeyboard = InputDevice.getDeviceIds().any { id ->
-                InputDevice.getDevice(id)?.let { !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC } == true
-            }
-            keyboardAndAccessory(if (hardwareKeyboard) imeVisible() else true)
+            keyboardAndAccessory(false)
+            check(generateSequence(find(activity.getString(R.string.herdr_keyboard))) { it.parent }.any { !it.isEnabled })
+            test.runOnMainSync { physicalKeyboard.value = false }
             click(activity.getString(R.string.herdr_keyboard))
             keyboardAndAccessory(true)
             // Inputs aimed at an obsolete surface during IME resize are discarded.
@@ -525,6 +524,7 @@ internal object HerdrLiveUiChecks {
             ready()
             TerminalFindChecks(test, activity).herdr("NOVASCROLL_BOTTOM", core = false)
             ready()
+            val noticesBeforeScroll = notices.get()
             swipeHistory(older = true)
             until("finger swipe reveals remote history") {
                 val text = controller.state.value.snapshot?.accessibleText().orEmpty()
@@ -545,6 +545,45 @@ internal object HerdrLiveUiChecks {
                 }
                 row != null && SystemClock.uptimeMillis() - stableSince >= 400
             }
+            // Hold a number on the live TUI, then drag through the next line
+            // without lifting. The host must stay at the same history position.
+            val first = checkNotNull(afterSwipe)
+            val grid = checkNotNull(controller.state.value.snapshot)
+            val row = grid.rows.first { it.runs.joinToString("") { run -> run.text }.contains(first.toString()) }
+            val line = checkNotNull(row.cellText).textBetween(0, grid.columns - 1)
+            val column = line.indexOf(first.toString())
+            check(column >= 0)
+            val bounds = Rect()
+            test.runOnMainSync { check(terminalView().getGlobalVisibleRect(bounds)) }
+            val down = SystemClock.uptimeMillis()
+            fun touchNumber(action: Int, col: Int, lineIndex: Int) {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                    bounds.left + (col + .5f) * bounds.width() / grid.columns,
+                    bounds.top + (lineIndex + .5f) * bounds.height() / grid.rowCount, 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                check(test.uiAutomation.injectInputEvent(event, true))
+                event.recycle()
+            }
+            touchNumber(MotionEvent.ACTION_DOWN, column, row.rowIndex)
+            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout().toLong() + 200)
+            touchNumber(MotionEvent.ACTION_MOVE, column + 4, row.rowIndex + 1)
+            touchNumber(MotionEvent.ACTION_UP, column + 4, row.rowIndex + 1)
+            test.waitForIdleSync()
+            captureKeyboard("held-selection")
+            var copied = ""
+            test.runOnMainSync {
+                val clipboard = app.getSystemService(ClipboardManager::class.java)
+                if (terminalView().performAccessibilityAction(AccessibilityNodeInfo.ACTION_COPY, null)) {
+                    copied = clipboard.primaryClip?.getItemAt(0)?.text.toString()
+                    clipboard.clearPrimaryClip()
+                }
+            }
+            val expected = grid.selectedText(TerminalCellPosition(row.rowIndex, column),
+                TerminalCellPosition(row.rowIndex + 1, column + 4))
+            check(copied == expected && copied.lines().size == 2) {
+                "Expected two selected rows (${expected.length} chars), got ${copied.lines().size} rows (${copied.length} chars)"
+            }
+            check(firstHistoryRow() == first)
             val historyStart = checkNotNull(afterSwipe) - 3
             wheelHistory(up = true)
             until("pointer wheel reveals exactly three older rows") { firstHistoryRow() == historyStart }
@@ -565,6 +604,7 @@ internal object HerdrLiveUiChecks {
             until("application received semantic wheel input") { controller.state.value.snapshot?.accessibleText()?.contains("APP_WHEEL_OK") == true }
             test.runOnMainSync { controller.send("echo NOVA''SCALE_UI\r".toByteArray(), controller.state.value.snapshotTarget) }
             until("input remains usable after scrolling") { controller.state.value.snapshot?.accessibleText()?.contains("NOVASCALE_UI") == true }
+            check(notices.get() == noticesBeforeScroll) { "Scrolling interrupted the terminal with a notice" }
             val initialWorkspace = checkNotNull(controller.state.value.navigation.workspace)
             val originalTab = controller.state.value.navigation.visibleTabs.single()
             // The server initially gives the workspace and first tab the same directory label.
@@ -671,11 +711,13 @@ internal object HerdrLiveUiChecks {
             check(controller.state.value.navigation.visibleTabs.single().id == initialTab.id)
             ready()
             val original = controller.state.value.snapshotTarget!!.sessionId
+            // Detach once with physical keys, then reopen on a touch-only device.
+            test.runOnMainSync { physicalKeyboard.value = true }
             repeat(2) { pass ->
                 val marker = "NOVASCALE_BOTTOM_$pass"
                 ready()
                 focusedTerminal()
-                keyboardAndAccessory(if (hardwareKeyboard) imeVisible() else true)
+                keyboardAndAccessory(pass > 0)
                 test.runOnMainSync {
                     controller.send("python3 nova_fixture_scroll.py $pass\r".toByteArray(), controller.state.value.snapshotTarget)
                 }
@@ -689,7 +731,7 @@ internal object HerdrLiveUiChecks {
                     val text = controller.state.value.snapshot?.accessibleText().orEmpty()
                     "HISTORY_ROW_" in text && marker !in text
                 }
-                test.runOnMainSync { showing.value = true }
+                test.runOnMainSync { physicalKeyboard.value = false; showing.value = true }
                 until("retained reopen shows latest output $pass") {
                     controller.state.value.snapshot?.accessibleText()?.contains(marker) == true
                 }
@@ -711,8 +753,7 @@ internal object HerdrLiveUiChecks {
             check(controller.state.value.sessionName == name && controller.executable == executable) { "Reconnect changed session settings" }
             check(controller.state.value.snapshotTarget!!.sessionId != original)
             until("same remote pane after reconnect") { controller.state.value.snapshot?.accessibleText()?.contains("NOVASCALE_BOTTOM_1") == true }
-            // The accessory belongs to the IME, including after a new terminal
-            // view is mounted on a device with an attached hardware keyboard.
+            // Touch input is available again on a newly mounted terminal.
             click(activity.getString(R.string.herdr_keyboard))
             keyboardAndAccessory(true)
             ready()

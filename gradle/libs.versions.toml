@@ -3,6 +3,7 @@ agp = "9.3.0"
 kotlin = "2.4.10"
 composeBom = "2026.06.00"
 activity = "1.13.0"
+fragment = "1.9.2"
 junit = "4.13.2"
 coroutines = "1.11.0"
 webkit = "1.16.0"
@@ -20,6 +21,7 @@ playReview = "2.0.2"
 google-play-billing = { module = "com.android.billingclient:billing", version.ref = "playBilling" }
 google-play-review = { module = "com.google.android.play:review", version.ref = "playReview" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "fragment" }
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { module = "androidx.compose.ui:ui" }
 androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }

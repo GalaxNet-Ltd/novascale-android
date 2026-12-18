@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -31,13 +32,48 @@ import cc.galaxnet.novascale.remote.SshProfileStore
 import cc.galaxnet.novascale.remote.SshTransport
 import cc.galaxnet.novascale.remote.TraditionalHost
 import cc.galaxnet.novascale.remote.TraditionalHostEditSheet
+import cc.galaxnet.novascale.terminalfeature.TerminalSystemBars
+import cc.galaxnet.novascale.terminalfeature.TerminalThemeCatalog
+import cc.galaxnet.novascale.terminalfeature.chromeColors
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 
 /** Real sheet window, edge-to-edge layout, Keystore and system keyboard, using only a synthetic host. */
 internal object InsetsUiChecks {
+    private fun checkTerminalBars(test: Instrumentation, activity: ProxyTestActivity) {
+        val background = mutableStateOf<Color?>(null)
+        fun checkIcons(dark: Boolean) {
+            repeat(40) {
+                var matches = false
+                test.runOnMainSync {
+                    val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                    matches = bars.isAppearanceLightStatusBars == dark && bars.isAppearanceLightNavigationBars == dark
+                }
+                if (matches) return
+                Thread.sleep(50)
+            }
+            error("Incorrect terminal system icon contrast (dark icons expected = $dark)")
+        }
+        var original = false
+        test.runOnMainSync {
+            activity.configureNovaWindow()
+            original = WindowCompat.getInsetsController(activity.window, activity.window.decorView).isAppearanceLightStatusBars
+            activity.setContent {
+                background.value?.let { TerminalSystemBars(TerminalThemeCatalog.default.chromeColors().copy(background = it)) }
+            }
+        }
+        for (dark in listOf(original, !original)) {
+            test.runOnMainSync { background.value = if (dark) Color.White else Color.Black }
+            checkIcons(dark)
+        }
+        test.runOnMainSync { background.value = null }
+        checkIcons(original)
+    }
+
     fun run(test: Instrumentation, activity: ProxyTestActivity) {
+        checkTerminalBars(test, activity)
         val id = "insets-" + UUID.randomUUID()
         val peer = TailnetPeer(id, "keyboard-fixture", "keyboard-fixture.example.ts.net", listOf("100.64.0.43"), true, true, "linux")
         val store = SshProfileStore(activity)
@@ -47,7 +83,6 @@ internal object InsetsUiChecks {
         val repository = (activity.applicationContext as NovaScaleApplication).traditionalHosts
         val editing = mutableStateOf<TraditionalHost?>(null)
         test.runOnMainSync {
-            WindowCompat.setDecorFitsSystemWindows(activity.window, false)
             activity.setContent {
                 NovaScaleTheme(darkTheme = false) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

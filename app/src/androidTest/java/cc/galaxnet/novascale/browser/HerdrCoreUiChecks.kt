@@ -11,7 +11,6 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -38,12 +37,14 @@ import cc.galaxnet.novascale.review.LocalReviewClock
 import cc.galaxnet.novascale.terminalfeature.TerminalSettings
 import cc.galaxnet.novascale.terminalfeature.TerminalThemeCatalog
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 
 /** Reopen the exact terminal from the JNI test via the production Core picker. */
 internal object HerdrCoreUiChecks {
@@ -72,6 +73,7 @@ internal object HerdrCoreUiChecks {
         val visible = mutableStateOf(true)
         val alerts = CopyOnWriteArrayList<Pair<HerdrAlertTarget, String>>()
         val invalidations = AtomicLong()
+        val physicalKeyboard = mutableStateOf(false)
         // Resize can revoke the input binding on any layout pass. Test and
         // perform a UI action in one main-thread turn, just as a button does.
         fun <T> onMain(block: () -> T): T = runBlocking(Dispatchers.Main.immediate) { block() }
@@ -93,12 +95,12 @@ internal object HerdrCoreUiChecks {
         try {
             knownHosts.trust(config, fingerprint)
             test.runOnMainSync {
-                activity.enableEdgeToEdge()
+                activity.configureNovaWindow()
                 controller.discover(config, executable)
                 activity.setContent {
                     NovaScaleTheme(darkTheme = false) {
                         Box(Modifier.fillMaxSize().systemBarsPadding()) {
-                            if (visible.value) CompositionLocalProvider(LocalReviewClock provides clock::get) {
+                            if (visible.value) CompositionLocalProvider(LocalReviewClock provides clock::get, keyboardConfiguration(physicalKeyboard.value)) {
                                 HerdrScreen(controller, config, TerminalSettings(), TerminalThemeCatalog.default,
                                     onDetach = { visible.value = false }, onClose = { visible.value = false; controller.close() },
                                     onCompletedWork = { completions.incrementAndGet() })
@@ -156,6 +158,18 @@ internal object HerdrCoreUiChecks {
                 check(find(reorder) != null) { "Core title update reset the accessory" }
                 test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 waitFor("typing after panel dismissal") { find(specialKeys) != null && find(reorder) == null }
+                click("reopen special keys", specialKeys)
+                waitFor("reopened key panel") { find(reorder) != null }
+                onMain { physicalKeyboard.value = true }
+                waitFor("hardware input closes the panel and preserves Detach") {
+                    find(reorder) == null && find(specialKeys) == null && find(labeled(R.string.herdr_detach)) != null
+                }
+                waitFor("disabled keyboard action") {
+                    generateSequence(find(labeled(R.string.herdr_keyboard))) { it.parent }.any { !it.isEnabled }
+                }
+                onMain { physicalKeyboard.value = false }
+                click("restore keyboard", labeled(R.string.herdr_keyboard))
+                waitFor("typing after keyboard removal") { find(specialKeys) != null && find(reorder) == null }
             }
             TerminalFindChecks(test, activity).herdr("NOVA_CORE_RETAINED_713", core = true)
             waitFor("last slot reserved") { usage.state.value.let { it.activeVisits == 1 && it.reserved == 1 && it.remaining == 0 } }
@@ -170,6 +184,18 @@ internal object HerdrCoreUiChecks {
             clock.addAndGet(15_000)
             click("short Core detach", labeled(R.string.herdr_detach))
             waitFor("detached visit") { usage.state.value.activeVisits == 0 }
+            // Simulate a late key while the same terminal is retained but no
+            // longer focused. Native Core rejects it without a retry toast.
+            val lateInputNotice = runBlocking {
+                withTimeoutOrNull(1_000) {
+                    controller.notices.onSubscription {
+                        withContext(Dispatchers.Main.immediate) {
+                            check(controller.send(byteArrayOf(21), original))
+                        }
+                    }.first()
+                }
+            }
+            check(lateInputNotice == null) { "Late input after detach showed a notice" }
             check(completions.get() == 0L)
             clock.addAndGet(90_000)
             runBlocking { usage.tick() }

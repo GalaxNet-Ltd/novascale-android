@@ -122,7 +122,10 @@ internal object TerminalRegressionChecks {
         }
         test.waitForIdleSync(); SystemClock.sleep(200)
         for (keyboard in listOf(false, true)) {
-            if (keyboard) { test.runOnMainSync { view.requestTerminalInput(true) }; SystemClock.sleep(700) }
+            if (keyboard) {
+                test.runOnMainSync { view.hardwareKeyboardConnected = false; view.requestTerminalInput() }
+                SystemClock.sleep(700)
+            }
             val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
             val done = CountDownLatch(1)
             var result = -1

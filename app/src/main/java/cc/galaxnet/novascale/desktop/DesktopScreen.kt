@@ -5,7 +5,6 @@ package cc.galaxnet.novascale.desktop
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.res.Configuration
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -49,6 +48,7 @@ import cc.galaxnet.novascale.core.TailnetConnectionPath
 import cc.galaxnet.novascale.nativecore.DesktopEvent
 import cc.galaxnet.novascale.remote.SshTransport
 import cc.galaxnet.novascale.review.rememberReviewThreshold
+import cc.galaxnet.novascale.terminal.hasPhysicalKeyboard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -115,7 +115,6 @@ internal fun DesktopScreen(
             exit()
             if (completed) onCompletedWork?.invoke()
         }
-        // The viewer's own Back handler dismisses keyboard shortcuts first.
         BackHandler(onBack = leaveViewer)
         Surface(Modifier.fillMaxSize().imePadding()) {
             BoxWithConstraints { DesktopViewer(controller, leaveViewer, maxHeight) }
@@ -136,17 +135,13 @@ private fun DesktopViewer(controller: DesktopController, exit: () -> Unit, avail
     val scope = rememberCoroutineScope()
     var mouse by remember(mode) { mutableStateOf(mode != DesktopMouseMode.HIDDEN) }
     var external by remember(mode) { mutableStateOf(false) }
-    val configuration = LocalConfiguration.current
-    val physicalKeyboard = configuration.keyboard == Configuration.KEYBOARD_QWERTY &&
-        configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
-    val keyboardShown = WindowInsets.isImeVisible
+    val physicalKeyboard = LocalConfiguration.current.hasPhysicalKeyboard
+    val keyboardActive = !physicalKeyboard && WindowInsets.isImeVisible
     val state = controller.display
     val control = controller.control
-    // A hardware keyboard can suppress the IME entirely. The user can still
-    // open the remote shortcuts, and Back dismisses them before leaving.
-    var shortcutsOnly by remember(controller, control, physicalKeyboard, keyboardShown) { mutableStateOf(false) }
-    val keyboardActive = keyboardShown || shortcutsOnly
-    BackHandler(enabled = shortcutsOnly) { shortcutsOnly = false }
+    LaunchedEffect(canvas, physicalKeyboard, control) {
+        if (physicalKeyboard && control) canvas?.showKeyboard(false)
+    }
     var modifiers by remember(state?.epoch, control, keyboardActive) { mutableIntStateOf(0) }
     var dock by remember(control) { mutableStateOf(IntSize.Zero) }
     val switching = controller.switchingTo
@@ -187,14 +182,9 @@ private fun DesktopViewer(controller: DesktopController, exit: () -> Unit, avail
     @Composable
     fun Controls(modifier: Modifier) {
         DesktopControls(
-            mouse = mouse.takeIf { mouseFits }, keyboard = keyboardActive,
+            mouse = mouse.takeIf { mouseFits }, keyboard = keyboardActive, keyboardEnabled = !physicalKeyboard,
             toggleMouse = { mouse = !mouse },
-            toggleKeyboard = {
-                if (physicalKeyboard && !keyboardShown) {
-                    shortcutsOnly = !shortcutsOnly
-                    if (shortcutsOnly) canvas?.keyboard(false)
-                } else canvas?.keyboard(keyboardShown)
-            },
+            toggleKeyboard = { canvas?.showKeyboard(!keyboardActive) },
             modifier = modifier,
             inline = inlineTools,
         )
@@ -328,7 +318,8 @@ private fun DesktopDisplays(state: DesktopEvent.State, enabled: Boolean, select:
 
 @Composable
 private fun DesktopControls(
-    mouse: Boolean?, keyboard: Boolean, toggleMouse: () -> Unit, toggleKeyboard: () -> Unit, modifier: Modifier,
+    mouse: Boolean?, keyboard: Boolean, keyboardEnabled: Boolean,
+    toggleMouse: () -> Unit, toggleKeyboard: () -> Unit, modifier: Modifier,
     inline: Boolean,
 ) {
     // The dock floats over arbitrary desktop colors. Each icon keeps a full
@@ -340,18 +331,20 @@ private fun DesktopControls(
     ) {
         Row(Modifier.padding(horizontal = 2.dp)) {
             @Composable
-            fun Tool(active: Boolean, action: () -> Unit, icon: ImageVector, label: Int) {
-                IconToggleButton(checked = active, onCheckedChange = { action() }) {
-                    val scheme = MaterialTheme.colorScheme
+            fun Tool(active: Boolean, action: () -> Unit, icon: ImageVector, label: Int, enabled: Boolean = true) {
+                val scheme = MaterialTheme.colorScheme
+                IconToggleButton(checked = active, enabled = enabled, onCheckedChange = { action() },
+                    colors = IconButtonDefaults.iconToggleButtonColors(
+                        contentColor = scheme.onSurface, checkedContentColor = scheme.onPrimary,
+                    )) {
                     Box(Modifier.size(36.dp).background(if (active) scheme.primary else Color.Transparent,
                         CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(icon, stringResource(label), tint = if (active) scheme.onPrimary else scheme.onSurface,
-                            modifier = Modifier.size(22.dp))
+                        Icon(icon, stringResource(label), modifier = Modifier.size(22.dp))
                     }
                 }
             }
             if (mouse != null) Tool(mouse, toggleMouse, Icons.Outlined.Mouse, R.string.desktop_mouse)
-            Tool(keyboard, toggleKeyboard, Icons.Outlined.Keyboard, R.string.desktop_keyboard)
+            Tool(keyboard, toggleKeyboard, Icons.Outlined.Keyboard, R.string.desktop_keyboard, keyboardEnabled)
         }
     }
 }

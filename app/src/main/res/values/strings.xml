@@ -476,7 +476,6 @@
     <string name="herdr_session_name">New session name</string>
     <string name="herdr_open_session">Open session</string>
     <string name="herdr_retry">Retry</string>
-    <string name="herdr_input_stale">The display changed before input was sent. Please retry.</string>
     <string name="traditional_host_add">Add Host</string>
     <string name="traditional_host_name">Name</string>
     <string name="traditional_host_edit">Edit Host</string>

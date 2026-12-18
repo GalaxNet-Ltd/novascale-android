@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +34,7 @@ import cc.galaxnet.novascale.remote.SshSecurity
 import cc.galaxnet.novascale.remote.SshSecurityIndicator
 import cc.galaxnet.novascale.remote.SshSecurityMenuItem
 import cc.galaxnet.novascale.remote.rememberSshSecuritySheet
+import cc.galaxnet.novascale.terminal.hasPhysicalKeyboard
 import cc.galaxnet.novascale.terminalfeature.TerminalChromeColors
 import cc.galaxnet.novascale.terminalfeature.TerminalFindItem
 import cc.galaxnet.novascale.ui.NovaIcons
@@ -89,6 +91,13 @@ private fun HerdrCancelUpload(onCancelUpload: () -> Unit) {
 }
 
 @Composable
+private fun HerdrKeyboardButton(onKeyboard: () -> Unit, enabled: Boolean = true) {
+    IconButton(onClick = onKeyboard, enabled = enabled && !LocalConfiguration.current.hasPhysicalKeyboard) {
+        Icon(Icons.Outlined.Keyboard, stringResource(R.string.herdr_keyboard))
+    }
+}
+
+@Composable
 internal fun HerdrCoreBar(
     hostName: String, terminal: String, recovering: Boolean, colors: TerminalChromeColors,
     busy: Boolean, uploading: Boolean, canUpload: Boolean, onUpload: () -> Unit, onCancelUpload: () -> Unit,
@@ -128,7 +137,7 @@ internal fun HerdrCoreBar(
             Icon(if (attention) Icons.Outlined.ErrorOutline else Icons.Outlined.Inbox,
                 stringResource(R.string.herdr_core_inbox), tint = if (attention) MaterialTheme.colorScheme.error else colors.foreground)
         }
-        IconButton(onClick = onKeyboard, enabled = !recovering && !busy) { Icon(Icons.Outlined.Keyboard, stringResource(R.string.herdr_keyboard)) }
+        HerdrKeyboardButton(onKeyboard, enabled = !recovering && !busy)
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.herdr_actions)) }
             DropdownMenu(menu, onDismissRequest = { menu = false }) {
@@ -197,7 +206,7 @@ internal fun HerdrNativeControls(
             }
             if (uploading) HerdrCancelUpload(onCancelUpload)
             else IconButton(onClick = { workspaces = true }) { Icon(Icons.Outlined.GridView, stringResource(R.string.herdr_workspaces)) }
-            IconButton(onClick = onKeyboard) { Icon(Icons.Outlined.Keyboard, stringResource(R.string.herdr_keyboard)) }
+            HerdrKeyboardButton(onKeyboard)
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.herdr_actions)) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {

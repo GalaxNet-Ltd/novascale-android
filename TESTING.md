@@ -1,5 +1,27 @@
 # NovaScale Android MVP Test Guide
 
+## First run and system bars
+
+Run the `home`, `insets` and `review-fixes` instrumentation suites. The first
+checks the five pages, completion, a failed save and button bounds. The
+second checks terminal icon contrast, restoration and SSH sheet input. The
+last saves a screenshot of each page to the debug app cache.
+
+On a new install, rotate on the Remote Desktop page and change the text size
+to 200%. Verify that the tips scroll above the controls, the next page starts
+at the top and Back returns to the previous page. Try both themes, gesture
+and three-button navigation and an emulated display cutout. Complete the
+tour and reopen the app. Verify the signed-out host choices remain available
+and that login has not started. Repeat with Skip on a fresh install.
+
+Check the optimized Play bundle after changing AndroidX or window handling.
+Confirm that `base/root/META-INF/androidx.fragment_fragment.version` matches
+the version catalog. Extract `base/dex/*.dex` and run the Android build tools'
+`dexdump -d` on each file. Look for calls to the status and navigation bar
+color getters and setters on `android.view.Window`. Check each write to
+`layoutInDisplayCutoutMode` for the obsolete `SHORT_EDGES` value (1).
+NovaScale uses `ALWAYS` (3) on API 30 and newer.
+
 ## Play reviews and feedback
 
 Run `./gradlew :app:testPlayDebugUnitTest :app:testCommunityDebugUnitTest`.
@@ -400,6 +422,8 @@ title three times. The header must show the final title and the Special Keys
 panel must stay open until Back. The fixture checks the PNG stored by Core
 and accepts only the explicit paste of that path followed by a clear-line
 gesture before the next fixture command.
+The Core fixture also submits a late key after detach and checks that
+no retry notice appears. The native checks still require stale input rejection.
 The Compose picker must recover the original shell, charge only foreground
 use and reconnect with the last slot in use. On Linux, also use
 `python3 scripts/test-herdr-core.py --host --hc /path/to/hc` for two
@@ -458,8 +482,9 @@ Herdr keyboard checks compare actual IME insets with the accessory's accessible
 controls. They cover initial focus, opening from the toolbar, system Back and
 Hide Keyboard, recovered terminal height, clearing one-shot modifiers, returning
 from the background with input hidden, and reattaching a retained session.
-On devices with an attached alphabetic keyboard, initial focus may leave the
-soft keyboard hidden; the accessory must remain hidden too. On a phone without
+With an attached alphabetic keyboard, check that the terminal has focus,
+the software keyboard and accessory are hidden and the keyboard button is
+disabled. Detach must remain available in the title bar. On a phone without
 one, also verify that initial attachment opens input automatically and that
 tapping the terminal restores the keyboard and accessory after dismissal.
 The UI fixture also fills a pane with history, hides its retained screen,
@@ -682,7 +707,7 @@ server for each live check before public distribution.
 4. Tap the terminal to show the software keyboard. The two-row accessory keyboard must remain directly above it, and the terminal viewport must end above the accessory rather than drawing behind it.
 5. Press **Esc**, an arrow, or another accessory key. The software keyboard must remain visible and subsequent software-keyboard input must still reach the terminal.
 6. While the software keyboard is visible, use the terminal header back action or **Detach**. The destination screen must appear without an IME, and Android's back gesture must not be needed to clean up a stranded keyboard.
-7. Hide the software keyboard through the normal Android keyboard action or connect a hardware keyboard. The accessory keyboard must remain visible at the bottom of the terminal while the terminal viewport continues to end above it. Then press the trailing **Hide keyboard** icon: both the keyboard and complete accessory surface must disappear, the terminal must expand into their released space, and tapping the terminal must restore the appropriate software-keyboard/accessory combination.
+7. Without a hardware keyboard, dismiss the IME through Android. The accessory should remain visible. Press the trailing **Hide keyboard** icon to hide both and expand the terminal. Tap the terminal to restore both.
 8. Test **None / Tailscale SSH**, password, and pasted OpenSSH private-key authentication as applicable.
 9. On the first connection, compare the displayed SHA-256 host-key fingerprint with a trusted source before accepting it.
 10. Confirm a shell appears at a readable default size. Test typing, Enter, Backspace, Unicode, pinch sizing, rotation, and resize. Run `seq 1 200`; drag downward in the terminal to reveal older numbered lines, then type one character and confirm the viewport automatically returns to line 200 and the active prompt. Scroll again and drag upward to return manually. Repeat with a mouse or trackpad wheel where available. Scrolling must move Ghostty's retained viewport without printing arrow-key escape input or moving terminal content behind the accessory row.
@@ -955,7 +980,13 @@ For manual acceptance, use a plain shell, tmux and each native Herdr viewer.
 - Hold Hide keyboard. Verify that 1, 2, 3, the arrows and Return work while
   the keyboard stays hidden. Tap the keyboard button to resume typing.
   Hold it to dismiss. Check that Back never detaches while a panel is open.
-- Repeat with enlarged text, a hardware keyboard, landscape and a wide window.
+- Connect a Bluetooth or USB keyboard before opening a session and again
+  with Ctrl selected or Special Keys open. The accessory and IME should
+  disappear, the terminal should expand and the first physical key should
+  arrive unmodified. Check tab switching, a separate terminal window and
+  title-bar Detach. Disconnect the keyboard and tap the terminal to restore
+  touch input without reconnecting.
+- Repeat with enlarged text, landscape and a wide window.
   Verify that switching tabs, reconnecting, Find and leaving the app never
   send a pending tap to a new target. Check real prompt selection and
   physical touch ergonomics on a phone.
@@ -986,10 +1017,13 @@ acceptance; synthetic emulator checks do not replace those tests.
 
 ### 1.6.0 gesture and browser corrections
 
-The current iOS guide supersedes the earlier pan-handler-only mapping: tap sends
-a left click; double tap selects a local word; hold then drag holds the remote
-left button; vertical swipe sends wheel events; two-finger tap/hold sends the
-right button and releases when lifted. Pinch ends any held button before zoom.
+With mouse reporting, tap sends a left click and double-tap selects a local word.
+A vertical swipe sends wheel events. Two-finger tap or hold sends the right
+button and releases it when lifted. Pinch ends any held button before zoom.
+Hold and drag sends the remote left button in SSH and Herdr Core.
+In native Herdr Remote, hold a word and drag through the next line. Copy
+must return both lines without scrolling or sending mouse input. An unrelated
+status update must preserve selection. Replacing the selected text must clear it.
 Confirm tmux menus remain open during a two-finger hold and close on release.
 
 Opening the login screen must not launch an external browser. Edit the control
@@ -1189,7 +1223,7 @@ network changes and supported API/page-size devices before public release.
 The `review-fixes` instrumentation suite exercises browser startup, retry,
 profile mismatch and recovery, tailnet management and hidden
 browser re-entry. It captures the real cursor selectors and destructive dialogs
-in both themes plus tailnet/Herdr onboarding. The browser fixture constructs its
+in both themes plus the five onboarding pages. The browser fixture constructs its
 session through the production identity factory with distinct profile/node IDs;
 the active profile is supplied independently to catch identity-scope regressions.
 Run it with `-e suite review-fixes` using the same runner above, alongside the
@@ -1281,7 +1315,10 @@ the controls and the mouse returns on dismissal.
 
 The second display has a negative origin and sends just one blue frame.
 Verify that the new frame appears and a click reaches the second display.
-Sending Windows+Tab followed by Tab should use the modifier once.
+Send Windows+Tab, arm Windows again and attach a physical keyboard.
+Check that the shortcut row closes and the keyboard button becomes gray,
+unchecked and disabled. Mouse should still work. Physical Tab must arrive
+without the armed modifier. Disconnect to enable the keyboard button again.
 The third monitor stays blank. Expect input to stay
 blocked until a fresh picture from the previous monitor arrives. The final
 switch goes back to the primary monitor.

@@ -1,5 +1,6 @@
 package cc.galaxnet.novascale.terminal
 
+import android.content.res.Configuration
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -7,13 +8,16 @@ import org.junit.Test
 
 class TerminalKeyboardPolicyTest {
     @Test
-    fun touchRequestsTheSoftwareKeyboardWithoutHardwareKeys() {
-        assertTrue(shouldRequestSoftwareKeyboard(hasExternalHardwareKeyboard = false))
+    fun onlyAnAvailableAlphabeticKeyboardReplacesTouchControls() {
+        assertTrue(hasPhysicalKeyboard(Configuration.KEYBOARD_QWERTY, Configuration.HARDKEYBOARDHIDDEN_NO))
+        assertFalse(hasPhysicalKeyboard(Configuration.KEYBOARD_NOKEYS, Configuration.HARDKEYBOARDHIDDEN_NO))
+        assertFalse(hasPhysicalKeyboard(Configuration.KEYBOARD_12KEY, Configuration.HARDKEYBOARDHIDDEN_NO))
     }
 
     @Test
-    fun hardwareKeyboardLeavesOnlyTheAccessorySurface() {
-        assertFalse(shouldRequestSoftwareKeyboard(hasExternalHardwareKeyboard = true))
+    fun foldedAwayOrUnknownKeyboardKeepsTouchControls() {
+        assertFalse(hasPhysicalKeyboard(Configuration.KEYBOARD_QWERTY, Configuration.HARDKEYBOARDHIDDEN_YES))
+        assertFalse(hasPhysicalKeyboard(Configuration.KEYBOARD_QWERTY, Configuration.HARDKEYBOARDHIDDEN_UNDEFINED))
     }
 
     @Test

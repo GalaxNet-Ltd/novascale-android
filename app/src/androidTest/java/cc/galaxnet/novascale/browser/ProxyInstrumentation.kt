@@ -3,7 +3,6 @@
 package cc.galaxnet.novascale.browser
 
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.safeDrawingPadding
 import android.app.Activity
@@ -17,6 +16,7 @@ import android.webkit.WebViewClient
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
+import cc.galaxnet.novascale.ui.configureNovaWindow
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.Base64
@@ -187,7 +187,7 @@ class ProxyInstrumentation : Instrumentation() {
                 val activity = startActivitySync(Intent(targetContext, ProxyTestActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ProxyTestActivity
                 try {
-                    runOnMainSync { activity.enableEdgeToEdge() }
+                    runOnMainSync { activity.configureNovaWindow() }
                     ShellSessionChecks.checkPicker(this, activity)
                     ShellSessionChecks.run(this, activity, sshPort, sshFingerprint, herdrSession.ifBlank { "dev" })
                 } finally {
@@ -347,7 +347,7 @@ class ProxyInstrumentation : Instrumentation() {
     }
     private fun exercise(activity: Activity, url: String, connect: Boolean, hostOpen: Boolean = false) {
         runOnMainSync {
-            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+            activity.configureNovaWindow()
         }
         val listener = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
         val realm = "nova-test-${listener.localPort}"

@@ -3,17 +3,21 @@ package cc.galaxnet.novascale.browser
 
 import android.app.Instrumentation
 import android.os.ParcelFileDescriptor
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.core.*
 import cc.galaxnet.novascale.remote.*
 import cc.galaxnet.novascale.terminalfeature.*
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
@@ -150,22 +154,25 @@ internal object SshRetryChecks {
             check(runtime.state.value.snapshot?.rowCount == 24) { "An obsolete resize won over the final geometry" }
 
             val showing = mutableStateOf(true)
+            val physicalKeyboard = mutableStateOf(false)
             val exits = AtomicInteger()
             val completions = AtomicInteger()
             test.runOnMainSync {
-                activity.enableEdgeToEdge()
+                activity.configureNovaWindow()
                 activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 activity.setContent {
                     NovaScaleTheme(darkTheme = true) {
                         Scaffold { padding -> Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                        if (showing.value) TerminalScreen(
-                            terminalSessions = registry!!, sessionKey = "retry-fixture", hostId = peer.stableNodeId,
-                            peer = peer, tailnetState = backend.currentState, initialConfig = corrected,
-                            terminalSettings = TerminalSettings(), terminalTheme = TerminalThemeCatalog.default,
-                            onTerminalFontSize = {}, onExit = { exits.incrementAndGet(); showing.value = false },
-                            onCompletedWork = { completions.incrementAndGet() },
-                            onOpenNewWindow = {}, onEditSshSettings = {},
-                        ) else Text("Shell exit fixture complete")
+                        if (showing.value) CompositionLocalProvider(keyboardConfiguration(physicalKeyboard.value)) {
+                            TerminalScreen(
+                                terminalSessions = registry!!, sessionKey = "retry-fixture", hostId = peer.stableNodeId,
+                                peer = peer, tailnetState = backend.currentState, initialConfig = corrected,
+                                terminalSettings = TerminalSettings(), terminalTheme = TerminalThemeCatalog.default,
+                                onTerminalFontSize = {}, onExit = { exits.incrementAndGet(); showing.value = false },
+                                onCompletedWork = { completions.incrementAndGet() },
+                                onOpenNewWindow = {}, onEditSshSettings = {},
+                            )
+                        } else Text("Shell exit fixture complete")
                         } }
                     }
                 }
@@ -204,23 +211,6 @@ internal object SshRetryChecks {
                 }
                 return fits
             }
-            fun requestSoftwareKeyboardForHardwareFixture() {
-                // The emulator exposes an alphabetic hardware keyboard. Production
-                // correctly leaves its IME closed; explicitly open it for this test.
-                val hardwareKeyboard = android.view.InputDevice.getDeviceIds().any { id ->
-                    android.view.InputDevice.getDevice(id)?.let {
-                        !it.isVirtual && it.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC
-                    } == true
-                }
-                if (hardwareKeyboard) {
-                    awaitCondition {
-                        var visible = false
-                        test.runOnMainSync { visible = visibleTerminal() != null }
-                        visible
-                    }
-                    test.runOnMainSync { visibleTerminal()?.requestTerminalInput(showSoftwareKeyboard = true) }
-                }
-            }
             fun awaitSettledPrompt() {
                 var stableSince = 0L
                 awaitCondition {
@@ -230,7 +220,6 @@ internal object SshRetryChecks {
                     stableSince != 0L && now - stableSince >= 800
                 }
             }
-            requestSoftwareKeyboardForHardwareFixture()
             awaitSettledPrompt()
             // Put the complete prompt at the bottom of the keyboard-sized PTY.
             // From here through all five reattachments the host sends no more bytes.
@@ -253,7 +242,6 @@ internal object SshRetryChecks {
                 Thread.sleep(350)
                 stage = "reattach ${pass + 1}"
                 test.runOnMainSync { showing.value = true }
-                requestSoftwareKeyboardForHardwareFixture()
                 awaitSettledPrompt()
                 check(dials.get() == 3) { "Keyboard reattachment reconnected SSH" }
             }
@@ -311,11 +299,50 @@ internal object SshRetryChecks {
             }
             test.runOnMainSync { runtime.connectIfNeeded(corrected) }
             awaitCondition { runtime.state.value.connected }
-            stage = "explicit detach after connected use"
+            stage = "arm Ctrl before physical keyboard attachment"
+            geometryDiagnostic = ""
             awaitCondition { terminalTop() >= 0 }
             check(completions.get() == 0) { "Recomposition, background or disconnect counted as user work" }
-            Thread.sleep(10_200)
-            test.runOnMainSync { activity.onBackPressedDispatcher.onBackPressed() }
+            test.uiAutomation.withInteractiveWindows {
+                fun button(label: String): AccessibilityNodeInfo? {
+                    fun visit(node: AccessibilityNodeInfo?, parent: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+                        if (node == null) return null
+                        node.refresh()
+                        val action = if (node.isClickable) node else parent
+                        if (node.isVisibleToUser && (node.text?.toString() == label || node.contentDescription?.toString() == label)) return action
+                        for (i in 0 until node.childCount) visit(node.getChild(i), action)?.let { return it }
+                        return null
+                    }
+                    return visit(test.uiAutomation.focusedApplicationRoot(), null)
+                }
+                val detach = activity.getString(R.string.cd_detach_terminal_to_host)
+                val paste = activity.getString(R.string.cd_paste)
+                awaitCondition { button("Ctl")?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true }
+                stage = "selected Ctrl"
+                awaitCondition { button("Ctl")?.let { it.isSelected || it.isChecked } == true }
+                val view = runBlocking(Dispatchers.Main) { checkNotNull(visibleTerminal()) }
+                val height = runBlocking(Dispatchers.Main) { view.height }
+                stage = "accessory hidden and terminal focused"
+                test.runOnMainSync { physicalKeyboard.value = true }
+                awaitCondition {
+                    button(paste) == null && button("Ctl") == null && button(detach)?.isEnabled == true &&
+                        runBlocking(Dispatchers.Main) { visibleTerminal() === view && view.hasFocus() && view.height > height }
+                }
+                // An armed accessory Ctrl must not turn the first hardware key into a command.
+                stage = "plain hardware input"
+                test.sendKeyDownUpSync(KeyEvent.KEYCODE_X)
+                test.sendKeyDownUpSync(KeyEvent.KEYCODE_Y)
+                test.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+                awaitCondition { runtime.state.value.snapshot?.accessibleText()?.contains("xy") == true }
+                stage = "touch controls after keyboard removal"
+                test.runOnMainSync { physicalKeyboard.value = false }
+                awaitCondition { button(paste)?.isEnabled == true }
+                test.runOnMainSync { physicalKeyboard.value = true }
+                awaitCondition { button(paste) == null }
+                stage = "title-bar detach with physical keyboard"
+                Thread.sleep(10_200)
+                awaitCondition { button(detach)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true }
+            }
             awaitCondition { exits.get() == 1 && registry!!.sessions.value.single().attachedViewCount == 0 }
             check(completions.get() == 1) { "Connected detach did not count exactly once" }
             test.runOnMainSync { showing.value = true }

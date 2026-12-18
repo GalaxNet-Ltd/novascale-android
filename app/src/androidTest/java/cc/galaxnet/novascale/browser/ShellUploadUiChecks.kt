@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.core.content.FileProvider
 import cc.galaxnet.novascale.NovaScaleApplication
@@ -142,13 +143,15 @@ internal class ShellUploadUiChecks(
                     runtime = registry.getOrCreate("paste", peer.stableNodeId, peer, config).tabs.value.single().runtime
                     activity.setContent {
                         NovaScaleTheme(darkTheme = true) {
-                            Box(Modifier.fillMaxSize().systemBarsPadding()) {
-                                TerminalScreen(
-                                    registry, "paste", peer.stableNodeId, peer, TailnetState.Stopped, config,
-                                    TerminalSettings(), TerminalThemeCatalog.default,
-                                    onTerminalFontSize = {}, onExit = { exited = true },
-                                    onOpenNewWindow = {}, onEditSshSettings = {},
-                                )
+                            CompositionLocalProvider(keyboardConfiguration(false)) {
+                                Box(Modifier.fillMaxSize().systemBarsPadding()) {
+                                    TerminalScreen(
+                                        registry, "paste", peer.stableNodeId, peer, TailnetState.Stopped, config,
+                                        TerminalSettings(), TerminalThemeCatalog.default,
+                                        onTerminalFontSize = {}, onExit = { exited = true },
+                                        onOpenNewWindow = {}, onEditSshSettings = {},
+                                    )
+                                }
                             }
                         }
                     }

@@ -4,7 +4,6 @@ package cc.galaxnet.novascale.browser
 import android.app.Instrumentation
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -25,6 +24,7 @@ import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.remote.SshTransport
 import cc.galaxnet.novascale.remote.TraditionalHostDetailScreen
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.first
@@ -72,7 +72,7 @@ internal object HerdrHostUiChecks {
         val current = mutableStateOf<DesktopTarget?>(null)
         fun install(content: @Composable () -> Unit) {
             test.runOnMainSync {
-                activity.enableEdgeToEdge()
+                activity.configureNovaWindow()
                 activity.setContent {
                     NovaScaleTheme(darkTheme = false) {
                         PaywallHost(app.billing)

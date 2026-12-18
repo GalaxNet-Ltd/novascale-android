@@ -2,14 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.galaxnet.novascale.terminal
 
+import android.content.res.Configuration
 import android.view.GestureDetector
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import cc.galaxnet.novascale.core.TerminalCellPosition
 import kotlin.math.abs
 import kotlin.math.ceil
 
-internal fun shouldRequestSoftwareKeyboard(hasExternalHardwareKeyboard: Boolean) = !hasExternalHardwareKeyboard
+// keyboardHidden also accounts for the IME. Only the physical keys matter here.
+val Configuration.hasPhysicalKeyboard: Boolean
+    get() = hasPhysicalKeyboard(keyboard, hardKeyboardHidden)
+
+internal fun hasPhysicalKeyboard(type: Int, hidden: Int) =
+    type == Configuration.KEYBOARD_QWERTY && hidden == Configuration.HARDKEYBOARDHIDDEN_NO
 
 internal class TerminalScrollAccumulator {
     private var fractionalRows = 0f
@@ -35,6 +42,7 @@ internal class TerminalTouch(private val view: NovaTerminalView) {
     private var multi = false
     private var zoom = false
     private var selectionDrag = false
+    private var heldWord: Pair<TerminalCellPosition, TerminalCellPosition>? = null
     private var tappedLink: LinkHit? = null
     private var mouseLink: LinkHit? = null
     private var linkButton = 0
@@ -64,7 +72,12 @@ internal class TerminalTouch(private val view: NovaTerminalView) {
         override fun onDoubleTap(e: MotionEvent): Boolean { view.selectWord(e.x, e.y); return true }
         override fun onLongPress(e: MotionEvent) {
             if (multi || zoom) return
-            if (view.mouseTracking) press(0, e.x, e.y, e.metaState) else view.selectWord(e.x, e.y)
+            tappedLink = null
+            when {
+                view.preferLocalTouchSelection -> heldWord = view.selectWord(e.x, e.y)
+                view.mouseTracking -> press(0, e.x, e.y, e.metaState)
+                else -> view.selectWord(e.x, e.y)
+            }
         }
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
             if (zoom || multi || selectionDrag || held != null) return true
@@ -86,6 +99,7 @@ internal class TerminalTouch(private val view: NovaTerminalView) {
 
     fun cancel(sendRelease: Boolean = true) {
         tappedLink = null
+        heldWord = null
         mouseLink = null
         view.hoverLink(null)
         if (sendRelease) release() else held = null
@@ -99,13 +113,23 @@ internal class TerminalTouch(private val view: NovaTerminalView) {
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) return mousePointer(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             rows.reset(); multi = false; zoom = false; touchSize = view.fontSizeSp
+            heldWord = null
             selectionDrag = view.startSelectionDrag(px, py)
             view.parent?.requestDisallowInterceptTouchEvent(true)
         }
-        if (selectionDrag) {
-            if (event.actionMasked == MotionEvent.ACTION_MOVE) view.moveSelection(px, py)
+        val word = heldWord
+        if (selectionDrag || word != null) {
+            if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+                if (word != null) view.extendWordSelection(word, px, py) else view.moveSelection(px, py)
+            }
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                if (word != null) {
+                    gestures.onTouchEvent(event)
+                    scaling.onTouchEvent(event)
+                    heldWord = null
+                }
                 selectionDrag = false; view.endSelectionDrag()
+                view.parent?.requestDisallowInterceptTouchEvent(false)
             }
             return true
         }

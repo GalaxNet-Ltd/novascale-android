@@ -317,6 +317,9 @@ val validatePlayBillingDistribution by tasks.registering {
         check(terminalSources.none { it.name == "TerminalCanvasView.kt" || it.readText().contains("com.termux") }) { "The historical Termux implementation must not return to the runtime" }
         val modules = configurations.getByName("playReleaseRuntimeClasspath").incoming.resolutionResult.allComponents
             .mapNotNull { it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+        check(modules.none { it.group == "androidx.fragment" && it.module == "fragment" && it.version != libs.versions.fragment.get() }) {
+            "Review the resolved AndroidX Fragment version and its Play distribution notice"
+        }
         check(modules.none { it.group.startsWith("com.termux") }) { "Termux is not part of this distribution's licensing basis" }
         val lgpl = rootProject.file("third_party/LGPL-2.1.txt").readText()
         check(rootProject.file("THIRD_PARTY_NOTICES.md").readText().contains(lgpl.trimEnd())) { "The packaged LGPL license is missing" }
@@ -333,6 +336,11 @@ tasks.matching {
 }
 
 dependencies {
+    constraints {
+        add("playImplementation", libs.androidx.fragment) {
+            because("Play services still requests obsolete Fragment 1.1.0")
+        }
+    }
     "playImplementation"(libs.google.play.billing)
     "playImplementation"(libs.google.play.review)
     coreLibraryDesugaring(libs.desugar.jdk.libs)

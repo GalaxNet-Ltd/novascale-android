@@ -9,10 +9,10 @@ package cc.galaxnet.novascale
 import android.os.Bundle
 import android.content.Intent
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 import kotlinx.coroutines.Job
 
 open class MainActivity : ComponentActivity() {
@@ -44,7 +44,7 @@ open class MainActivity : ComponentActivity() {
         // The system starting window uses the launch theme; app windows use the UI theme.
         setTheme(R.style.Theme_NovaScale)
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        configureNovaWindow()
         val novaScale = application as NovaScaleApplication
         if (savedInstanceState == null) novaScale.terminalAlerts.consumeIntent(intent)
         setContent {

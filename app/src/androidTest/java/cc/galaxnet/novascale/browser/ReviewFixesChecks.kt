@@ -141,11 +141,21 @@ internal object ReviewFixesChecks {
         click(R.string.keep_session)
         test.runOnMainSync { dark.value = false; dialog.value = true }
         screenshot("destructive-light")
-        test.runOnMainSync { activity.setContent { NovaScaleTheme(false) { OnboardingScreen(false, false) {} } } }
+        test.runOnMainSync {
+            activity.configureNovaWindow()
+            activity.setContent { NovaScaleTheme(false) { OnboardingScreen(false, false) {} } }
+        }
         screenshot("onboarding-tailnets")
-        click(R.string.onboard_next); click(R.string.onboard_next)
-        until("Herdr onboarding page missing") { find(text(R.string.onboard_herdr_title)) != null }
-        screenshot("onboarding-herdr")
+        for ((title, name) in listOf(
+            R.string.onboard_tools_title to "tools",
+            R.string.onboard_herdr_title to "herdr",
+            R.string.desktop_title to "desktop",
+            R.string.onboard_browser_title to "browser",
+        )) {
+            click(R.string.onboard_next)
+            until("Missing onboarding page $name") { find(text(title)) != null }
+            screenshot("onboarding-$name")
+        }
         test.runOnMainSync { activity.setContent {} }
     }
 }

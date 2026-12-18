@@ -71,7 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -99,6 +99,7 @@ import cc.galaxnet.novascale.review.rememberReviewThreshold
 import cc.galaxnet.novascale.sharing.IncomingShare
 import cc.galaxnet.novascale.sharing.ShareUploadDialog
 import cc.galaxnet.novascale.terminal.NovaTerminalView
+import cc.galaxnet.novascale.terminal.hasPhysicalKeyboard
 import cc.galaxnet.novascale.terminalfeature.upload.TerminalUploadReceipt
 import cc.galaxnet.novascale.terminalfeature.upload.terminalClipboardPaste
 import cc.galaxnet.novascale.ui.NovaSpacing
@@ -219,10 +220,11 @@ internal fun TerminalScreen(
     var lastAutoInputTarget by remember(group) {
         mutableStateOf<Pair<Int, NovaTerminalView>?>(null)
     }
+    val physicalKeyboard = LocalConfiguration.current.hasPhysicalKeyboard
     var terminalInputCollapsed by remember(selectedTabId) { mutableStateOf(false) }
-    var controlActive by remember(selectedTabId, state.inputTarget) { mutableStateOf(false) }
-    var altActive by remember(selectedTabId, state.inputTarget) { mutableStateOf(false) }
-    var shiftActive by remember(selectedTabId, state.inputTarget) { mutableStateOf(false) }
+    var controlActive by remember(selectedTabId, state.inputTarget, physicalKeyboard) { mutableStateOf(false) }
+    var altActive by remember(selectedTabId, state.inputTarget, physicalKeyboard) { mutableStateOf(false) }
+    var shiftActive by remember(selectedTabId, state.inputTarget, physicalKeyboard) { mutableStateOf(false) }
     LaunchedEffect(state.connected) {
         if (!state.connected) {
             controlActive = false
@@ -339,14 +341,15 @@ internal fun TerminalScreen(
         state.connected,
         state.snapshot != null,
         shareInProgress,
+        physicalKeyboard,
     ) {
         val view = terminalView ?: return@LaunchedEffect
         val target = selectedTabId to view
         if (
             state.connected &&
             state.snapshot != null &&
-            !terminalInputCollapsed && !find.active && !shareInProgress &&
-            lastAutoInputTarget != target
+            !find.active && !shareInProgress &&
+            (physicalKeyboard || (!terminalInputCollapsed && lastAutoInputTarget != target))
         ) {
             lastAutoInputTarget = target
             view.requestTerminalInput()
@@ -491,7 +494,7 @@ internal fun TerminalScreen(
     }
 
     Column(
-        modifier = if (find.active) Modifier.fillMaxSize().imePadding() else Modifier.fillMaxSize(),
+        modifier = if (find.active || physicalKeyboard) Modifier.fillMaxSize().imePadding() else Modifier.fillMaxSize(),
     ) {
         if (find.active) {
             TerminalFindBar(find, chrome, state.inputTarget?.sessionId, state.inputTarget?.epoch,
@@ -579,6 +582,7 @@ internal fun TerminalScreen(
                     },
                     update = { view ->
                         terminalView = view
+                        view.hardwareKeyboardConnected = physicalKeyboard
                         view.setOnFocusChangeListener { _, focused ->
                             if (focused) {
                                 terminalInputCollapsed = false
@@ -635,7 +639,7 @@ internal fun TerminalScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (!terminalInputCollapsed && !find.active) {
+            if (!physicalKeyboard && !terminalInputCollapsed && !find.active) {
                 key(selectedTabId, state.inputTarget) {
                     TerminalAccessoryKeyboard(
                         keyOrder = terminalSettings.keyOrder,
@@ -700,12 +704,10 @@ private fun terminalAppearanceToken(
     theme: TerminalThemePalette,
 ): String = "${theme.id}:${settings.font.id}:${settings.fontSizeSp}:${settings.cursorShape.id}"
 
-@Suppress("DEPRECATION")
 @Composable
 internal fun TerminalSystemBars(colors: TerminalChromeColors) {
     val view = LocalView.current
     val activity = remember(view) { view.context.findActivity() } ?: return
-    val appBackground = NovaTheme.colors.backgroundPrimary
 
     // Terminal input and Find request the IME explicitly. With the default
     // state, Android can reopen a dismissed IME when a task returns from Home.
@@ -717,26 +719,14 @@ internal fun TerminalSystemBars(colors: TerminalChromeColors) {
         onDispose { window.setSoftInputMode(previous) }
     }
 
-    DisposableEffect(activity, view, colors.background, appBackground) {
-        val window = activity.window
-        val insetsController = WindowCompat.getInsetsController(window, view)
-        val previousStatusBarColor = window.statusBarColor
-        val previousNavigationBarColor = window.navigationBarColor
+    DisposableEffect(activity, view, colors.background) {
+        val insetsController = WindowCompat.getInsetsController(activity.window, view)
         val previousLightStatusBars = insetsController.isAppearanceLightStatusBars
         val previousLightNavigationBars = insetsController.isAppearanceLightNavigationBars
-
-        fun apply(color: Color) {
-            window.statusBarColor = color.toArgb()
-            window.navigationBarColor = color.toArgb()
-            val useDarkIcons = color.luminance() >= 0.5f
-            insetsController.isAppearanceLightStatusBars = useDarkIcons
-            insetsController.isAppearanceLightNavigationBars = useDarkIcons
-        }
-
-        apply(colors.background)
+        val useDarkIcons = colors.background.luminance() >= 0.5f
+        insetsController.isAppearanceLightStatusBars = useDarkIcons
+        insetsController.isAppearanceLightNavigationBars = useDarkIcons
         onDispose {
-            window.statusBarColor = previousStatusBarColor
-            window.navigationBarColor = previousNavigationBarColor
             insetsController.isAppearanceLightStatusBars = previousLightStatusBars
             insetsController.isAppearanceLightNavigationBars = previousLightNavigationBars
         }

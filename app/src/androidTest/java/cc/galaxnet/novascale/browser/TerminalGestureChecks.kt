@@ -9,8 +9,11 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import cc.galaxnet.novascale.terminal.TerminalLink
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import cc.galaxnet.novascale.core.GhosttySnapshotParser
+import cc.galaxnet.novascale.core.TerminalCellTextLayout
 import cc.galaxnet.novascale.core.TerminalRenderSnapshot
+import cc.galaxnet.novascale.core.TerminalRowSnapshot
 import cc.galaxnet.novascale.nativecore.NativeCore
 import cc.galaxnet.novascale.terminal.NovaTerminalView
 
@@ -155,6 +158,32 @@ internal object TerminalGestureChecks {
             view.submitSnapshot(TerminalRenderSnapshot(80, 24, emptyList(), mouseFlags = 256))
             check(view.pasteFromClipboard())
             check(sent.single() == "\u001b[200~copied from terminal\rsecond line\u001b[201~") { "Bracketed paste missing" }
+            sent.clear()
+            view.preferLocalTouchSelection = true
+        }
+        fun screen(word: String, status: String) = TerminalRenderSnapshot(20, 2,
+            listOf(word, status).mapIndexed { index, text ->
+                TerminalRowSnapshot(index, emptyList(), TerminalCellTextLayout.fromCells(text.padEnd(20).map { it.toString() }))
+            }, mouseFlags = 4 or 16)
+        fun holdWord() {
+            instrumentation.runOnMainSync { event(MotionEvent.ACTION_DOWN, 3f, 3f) }
+            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout().toLong() + 200)
+            instrumentation.runOnMainSync { event(MotionEvent.ACTION_UP, 3f, 3f) }
+        }
+        instrumentation.runOnMainSync { view.submitSnapshot(screen("alpha beta", "idle")) }
+        holdWord()
+        instrumentation.runOnMainSync {
+            view.submitSnapshot(screen("alpha beta", "busy"))
+            check(view.performAccessibilityAction(AccessibilityNodeInfo.ACTION_COPY, null))
+            val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
+            check(clipboard.primaryClip?.getItemAt(0)?.text.toString() == "alpha")
+            clipboard.clearPrimaryClip()
+        }
+        holdWord()
+        instrumentation.runOnMainSync {
+            view.submitSnapshot(screen("replaced", "busy"))
+            check(!view.performAccessibilityAction(AccessibilityNodeInfo.ACTION_COPY, null))
+            check(sent.isEmpty()) { "Selecting text sent a remote mouse event" }
             view.releaseTerminalInput()
         }
     }

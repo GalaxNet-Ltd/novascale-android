@@ -9,10 +9,13 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import cc.galaxnet.novascale.*
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.core.*
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 
 internal object HomeUiChecks {
     fun run(test: Instrumentation, activity: ProxyTestActivity) {
@@ -27,11 +30,21 @@ internal object HomeUiChecks {
             return visit(test.uiAutomation.rootInActiveWindow)
         }
 
-        fun click(label: String) {
+        fun click(label: String, checkInsets: Boolean = false) {
             var node: AccessibilityNodeInfo? = null
             repeat(40) { if (node == null) { node = find(label); if (node == null) Thread.sleep(100) } }
             val rect = Rect()
             (node ?: error("Missing action: $label")).getBoundsInScreen(rect)
+            if (checkInsets) test.runOnMainSync {
+                val decor = activity.window.decorView
+                val insets = checkNotNull(ViewCompat.getRootWindowInsets(decor))
+                    .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                val origin = IntArray(2)
+                decor.getLocationOnScreen(origin)
+                val safe = Rect(insets.left, insets.top, decor.width - insets.right, decor.height - insets.bottom)
+                safe.offset(origin[0], origin[1])
+                check(safe.contains(rect)) { "Onboarding action $label at $rect outside $safe" }
+            }
             val now = android.os.SystemClock.uptimeMillis()
             for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
                 val event = android.view.MotionEvent.obtain(now, android.os.SystemClock.uptimeMillis(), action, rect.exactCenterX(), rect.exactCenterY(), 0)
@@ -39,21 +52,39 @@ internal object HomeUiChecks {
             }
             Thread.sleep(300)
         }
-        var completed = false
+        var completions = 0
+        val saveError = mutableStateOf(false)
         test.runOnMainSync {
-            activity.setContent { NovaScaleTheme(darkTheme = false) { OnboardingScreen(false, false) { completed = true } } }
+            activity.configureNovaWindow()
+            activity.setContent {
+                NovaScaleTheme(darkTheme = false) {
+                    OnboardingScreen(false, saveError.value) {
+                        completions++
+                        saveError.value = completions == 1
+                    }
+                }
+            }
         }
         Thread.sleep(600)
+        click(activity.getString(R.string.onboard_skip), checkInsets = true)
+        check(completions == 1 && find(activity.getString(R.string.onboard_save_error)) != null)
+        test.runOnMainSync { saveError.value = false }
         click(activity.getString(R.string.onboard_next))
-        check(!completed)
+        check(find(activity.getString(R.string.onboard_tools_title)) != null)
         click(activity.getString(R.string.onboard_back))
         check(find(activity.getString(R.string.onboard_network_title)) != null)
         click(activity.getString(R.string.onboard_next))
         click(activity.getString(R.string.onboard_next))
         check(find(activity.getString(R.string.onboard_herdr_title)) != null)
+        check(find(activity.getString(R.string.onboard_core)) != null)
         click(activity.getString(R.string.onboard_next))
-        click(activity.getString(R.string.onboard_start))
-        check(completed) { "Onboarding did not complete" }
+        check(find(activity.getString(R.string.desktop_title)) != null)
+        check(find(activity.getString(R.string.onboard_desktop_body)) != null)
+        click(activity.getString(R.string.onboard_next))
+        check(find(activity.getString(R.string.onboard_browser_title)) != null)
+        check(completions == 1) { "Navigation completed onboarding prematurely" }
+        click(activity.getString(R.string.onboard_start), checkInsets = true)
+        check(completions == 2) { "Onboarding did not complete" }
 
         val sessions = mutableStateOf(false)
         val connection = mutableStateOf<TailnetState>(TailnetState.Running(TailnetIdentity("self", "self.example", listOf("100.64.0.1")), 0))

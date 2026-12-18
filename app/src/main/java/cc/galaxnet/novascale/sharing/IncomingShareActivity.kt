@@ -17,7 +17,6 @@ import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
@@ -27,6 +26,7 @@ import cc.galaxnet.novascale.NovaScaleApplication
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.terminalfeature.upload.validUploadFileName
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 
 /** No external launch data is passed to the launcher, an SSH request or terminal input. */
 class IncomingShareActivity : ComponentActivity() {
@@ -36,7 +36,7 @@ class IncomingShareActivity : ComponentActivity() {
         setTheme(R.style.Theme_NovaScale)
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        enableEdgeToEdge()
+        configureNovaWindow()
         // A retained model survives a configuration change. Never reopen a source
         // or replay a transfer after a process restart or launch from Recents.
         if (!model.started) {

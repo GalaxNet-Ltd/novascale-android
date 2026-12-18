@@ -241,7 +241,12 @@ complete row usable in landscape with enlarged text.
   Use **Find on screen** when the host owns history. Mark the selected match
   with a solid amber fill and dark text. Other matches use a translucent
   tint and underline. Close or Escape returns to the terminal.
-- Both accessory rows remain visible while input is expanded. The primary row
+- When a physical alphabetic keyboard becomes available, dismiss the IME,
+  clear one-shot modifiers and keep typing focused on the terminal. Hide
+  both accessory rows and any open key panel even if Android later shows
+  the IME. Leave Detach in the title bar. Disable the Herdr keyboard action
+  until the keyboard is disconnected or folded away.
+- On touch devices both accessory rows remain visible while input is expanded. The primary row
   contains session actions, Esc, Ctl, Alt, Tab, navigation, and paste. Compact
   windows use a compact navigation icon with direction feedback, hold-to-repeat, and
   tap-to-open discrete arrows; windows at least 600 dp wide show separate arrows.
@@ -288,6 +293,8 @@ complete row usable in landscape with enlarged text.
 - Float Mouse and Keyboard together in the lower right of the viewport,
   above the IME and accessory row. Give each a 48 dp touch target, a visible
   filled selection and an accessible checked state. Hide both in view-only mode.
+  With a physical keyboard, keep Keyboard visible, unchecked and disabled.
+  Hide the shortcut row and clear its modifiers. Mouse remains independent.
 - When the keyboard leaves less than 168 dp for the viewer, place the
   scrollable shortcuts and controls beside the title to keep the picture
   visible. If less than 48 dp remains below the toolbar, hide the mouse and
@@ -378,10 +385,14 @@ native convention.
 
 ### System and keyboard insets
 
-- MainActivity opts into edge-to-edge consistently across Android versions.
-  The custom top bar consumes top/horizontal safe-drawing insets before its
-  56 dp content height; Scaffold content consumes the provided padding so child
-  keyboard insets do not double-count the app or system navigation areas.
+- The main, detached terminal and incoming share windows draw edge to edge.
+  Compose paints the background behind both system bars. The activity sets
+  icon contrast for the system theme. SSH and Herdr adapt it to the terminal
+  palette and restore it on exit.
+- Keep controls inside the union of system bars and display cutouts. The
+  custom top bar adds safe top and side padding to its 56 dp height. Scaffold
+  content consumes its padding once. Shared terminals apply the same insets
+  directly. Each input surface handles its own keyboard insets.
 - SSH settings applies IME padding outside its scrolling form. Focusing a
   password/passphrase must relocate the complete field above the keyboard;
   the Save action remains reachable by scrolling.
@@ -435,11 +446,17 @@ native convention.
 
 Home uses Hosts/Sessions inner tabs. Connection details live in the top-right toolbar, using a progress indicator while starting and a semantic status tint with an accessible connection label. Signed-out Hosts provides a login introduction. Live peer counts use “Online: N Nodes”; there is no manual Refresh button.
 
-First-run onboarding uses a soft accent wash, large feature symbols, readable monospace headings, page indicators, and fixed bottom controls. Content scrolls independently on compact screens. Completion is stored in DataStore; authentication remains an explicit action.
+First-run onboarding pairs a short introduction with three illustrated tips
+on each page. The welcome page uses the launcher mark. The other pages use
+white 40 dp symbols on the same 80 dp blue tile. Keep the soft accent wash,
+monospace headings and accessible page indicators in both themes. Wide
+landscape windows place the tips beside the introduction. Content scrolls
+independently above fixed controls and starts at the top on each page.
+Skip on the welcome page and Get started on the final page both record
+completion in DataStore. Sign-in remains an explicit action. Debug builds
+provide a replay action in Settings.
 
 Browser address editing places Clear above the field at the right. Clear produces an empty, focused field without changing the loaded page.
-
-Onboarding icons now use a solid blue 80 dp tile, centered above the heading, with a white 40 dp symbol in both themes. The promotional footer is removed. Debug builds provide a replay action in Settings.
 
 Host Web Access uses a bottom sheet with an editable URL, quick ports, and an explicit Open in browser action. The Home tailnet status toolbar button opens a details sheet so dismissing it preserves the current host pane.
 
@@ -511,11 +528,11 @@ native navigation do not undo a deliberate dismissal. Back and Hide Keyboard
 hide both, clear one-shot modifiers and return the full area to the terminal.
 The top keyboard action reopens input when needed.
 
-Onboarding introduces saved tailnets and switching (one connected at a time),
-traditional SSH/SFTP hosts, groups/pins, Herdr attachments and native controls,
-and the private browser. The Herdr page follows the current debug-only host
-action gate until that feature's release gate is cleared. Copy is localized in
-English, Simplified Chinese and Traditional Chinese.
+The five onboarding pages cover built-in Tailscale and direct hosts, SSH
+and SFTP, Herdr Core and Remote, RustDesk Direct IP and private web apps.
+Keep the Tailscale version in Settings. Keep the trusted network
+guidance on the Remote Desktop page. English, Simplified Chinese and
+Traditional Chinese share the same tour in both distributions.
 
 Enabled action text contrast after this refinement: primary light 6.30:1,
 primary dark 9.07:1; selected row light 8.57:1, dark 9.57:1; destructive text on

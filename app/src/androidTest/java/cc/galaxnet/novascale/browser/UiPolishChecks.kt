@@ -3,7 +3,6 @@ package cc.galaxnet.novascale.browser
 
 import android.app.Instrumentation
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,6 +20,7 @@ import cc.galaxnet.novascale.nativecore.ShellTool
 import cc.galaxnet.novascale.remote.*
 import cc.galaxnet.novascale.terminalfeature.*
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 import cc.galaxnet.novascale.ui.uiText
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,7 +83,7 @@ internal object UiPolishChecks {
         val theme = TerminalThemeCatalog.default
         try {
             test.runOnMainSync {
-                activity.enableEdgeToEdge()
+                activity.configureNovaWindow()
                 dark.value = false
                 activity.setContent {
                     NovaScaleTheme(dark.value) {

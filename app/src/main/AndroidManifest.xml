@@ -46,7 +46,7 @@
 
         <activity
             android:name=".MainActivity"
-            android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout"
+            android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout|keyboard|keyboardHidden|navigation"
             android:theme="@style/Theme.NovaScale.Launch"
             android:exported="true"
             android:launchMode="singleTop"
@@ -59,7 +59,7 @@
         <!-- External file grants are consumed only by this foreground activity. -->
         <activity
             android:name=".sharing.IncomingShareActivity"
-            android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout"
+            android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout|keyboard|keyboardHidden|navigation"
             android:excludeFromRecents="true"
             android:exported="true"
             android:taskAffinity=""
@@ -74,6 +74,7 @@
         <!-- Document windows need standard launch mode; the launcher reuses its own screen. -->
         <activity
             android:name=".TerminalWindowActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation"
             android:theme="@style/Theme.NovaScale.Launch"
             android:exported="false"
             android:launchMode="standard"

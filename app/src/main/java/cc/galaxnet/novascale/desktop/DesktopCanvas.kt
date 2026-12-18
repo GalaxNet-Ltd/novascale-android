@@ -230,12 +230,13 @@ internal class DesktopCanvas(context: Context, val controller: DesktopController
         return controller.pointer(target, mouseTarget.x, mouseTarget.y, action, button, dy = dy)
     }
 
-    fun keyboard(open: Boolean) {
+    fun showKeyboard(show: Boolean) {
         requestFocus()
-        if (open) {
+        if (show) ime.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+        else {
             takeModifiers()
             ime.hideSoftInputFromWindow(windowToken, 0)
-        } else ime.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     // Several IME events can arrive before Compose applies the next view update.

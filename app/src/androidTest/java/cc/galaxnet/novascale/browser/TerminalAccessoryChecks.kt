@@ -10,7 +10,6 @@ import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.layout.*
@@ -32,6 +31,7 @@ import cc.galaxnet.novascale.terminalfeature.TerminalAccessoryKeyboard
 import cc.galaxnet.novascale.terminalfeature.DefaultTerminalKeys
 import cc.galaxnet.novascale.terminalfeature.TerminalChromeColors
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 
 /** Production Compose controls and Android input, using synthetic data and no SSH connection. */
 internal object TerminalAccessoryChecks {
@@ -52,7 +52,7 @@ internal object TerminalAccessoryChecks {
         lateinit var terminal: NovaTerminalView
         test.runOnMainSync {
             owner.registry.currentState = Lifecycle.State.RESUMED
-            activity.enableEdgeToEdge()
+            activity.configureNovaWindow()
             activity.setContent {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalDensity provides Density(density.density, 1.15f)) {
@@ -65,6 +65,7 @@ internal object TerminalAccessoryChecks {
                             AndroidView(factory = { context ->
                                 NovaTerminalView(context).also { terminal = it }
                             }, update = { view ->
+                                view.hardwareKeyboardConnected = false
                                 view.setOneShotModifiers(control, alt, shift)
                                 view.setTerminalCallbacks(onInput = { sent += it.decodeToString() }, onResize = null,
                                     onModifiersConsumed = { control = false; alt = false; shift = false })

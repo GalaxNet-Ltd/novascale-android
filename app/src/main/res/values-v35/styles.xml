@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NovaScale" parent="Theme.NovaScale.Base">
+        <!-- Avoid forcing dark navigation icons from the platform Light theme
+             before the Compose surface supplies the actual background. -->
+        <item name="android:windowBackground">@color/launch_background</item>
+    </style>
+</resources>

@@ -5,6 +5,7 @@ This inventory is maintained from the first implementation slice. Exact source p
 | Component | Intended use | License | Current source status |
 | --- | --- | --- | --- |
 | AndroidX and Jetpack Compose | Native Android application UI | Apache-2.0 | Maven dependencies pinned by the version catalog |
+| AndroidX Fragment | Play services dependency in the Play variant | Apache-2.0 | Maven `androidx.fragment:fragment:1.9.2` |
 | AndroidX Room | Local host metadata and encrypted SSH key records | Apache-2.0 | Maven `2.8.5`, including its build-time annotation processor; database schema is exported under `app/schemas/` |
 | Google Play Billing | Play-variant purchase integration | Android SDK License | Maven `9.1.0`; hashes, SDK terms and distribution basis under `third_party/play-billing/`. Not bundled in community builds |
 | Google Play In-App Review and Play Core Common | Optional reviews in the Play edition | [Play Core SDK Terms of Service](https://developer.android.com/guide/playcore/license) | Maven `review:2.0.2` and `core-common:2.0.4`. The Play edition includes both notice sets under `assets/legal/play-review/`. [Dependency record and hashes](third_party/play-review/README.md) |

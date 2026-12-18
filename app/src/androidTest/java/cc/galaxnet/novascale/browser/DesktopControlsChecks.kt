@@ -10,25 +10,29 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.desktop.DesktopCanvas
 import cc.galaxnet.novascale.desktop.DesktopController
 import cc.galaxnet.novascale.desktop.DesktopScreen
 import cc.galaxnet.novascale.review.LocalReviewClock
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -185,18 +189,19 @@ internal class DesktopControlsChecks(
     fun run(port: Int) = automation.withInteractiveWindows {
         lateinit var content: ComposeView
         val clock = AtomicLong()
+        val physicalKeyboard = mutableStateOf(false)
         val exits = AtomicInteger()
         val completions = AtomicInteger()
         ui {
             // Match the main activity. Legacy Android otherwise consumes IME
             // insets at the decor view before Compose can see them.
-            (activity as ComponentActivity).enableEdgeToEdge()
+            (activity as ComponentActivity).configureNovaWindow()
             content = ComposeView(activity)
             activity.setContentView(content)
             content.setContent {
                 NovaScaleTheme(darkTheme = true) {
                     Surface(Modifier.fillMaxSize().systemBarsPadding()) {
-                        CompositionLocalProvider(LocalReviewClock provides clock::get) {
+                        CompositionLocalProvider(LocalReviewClock provides clock::get, keyboardConfiguration(physicalKeyboard.value)) {
                             DesktopScreen(viewer, onCompletedWork = { completions.incrementAndGet() }) { exits.incrementAndGet() }
                         }
                     }
@@ -260,9 +265,34 @@ internal class DesktopControlsChecks(
             click(R.string.desktop_key_windows)
             click(R.string.desktop_key_tab)
             waitFor("consumed modifier") { modifierArmed(windows) == false }
-            click(R.string.desktop_key_tab)
+            click(R.string.desktop_key_windows)
+            waitFor("armed before keyboard attachment") { modifierArmed(windows) == true }
+            ui { physicalKeyboard.value = true }
+            waitFor("disabled keyboard with mouse still available") {
+                find(keys)?.let { !it.isEnabled && !it.isChecked } == true && find(windows) == null &&
+                    find(mouse)?.isEnabled == true
+            }
+            waitFor("physical keyboard focus with IME hidden") {
+                var ready = false
+                ui {
+                    val view = checkNotNull(canvas(content))
+                    ready = view.isFocused && ViewCompat.getRootWindowInsets(view)
+                        ?.isVisible(WindowInsetsCompat.Type.ime()) == false
+                }
+                ready
+            }
+            // The fixture requires a plain Tab after Windows+Tab.
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+            test.waitForIdleSync()
+            check(find(keys)?.isEnabled == false && find(windows) == null)
+            ui { physicalKeyboard.value = false }
+            waitFor("restored keyboard toggle") { find(keys)?.isEnabled == true }
+            // Some IMEs show themselves on the hardware Tab when Android's
+            // "Show on-screen keyboard" setting is enabled.
+            if (find(keys)?.isChecked == false) click(R.string.desktop_keyboard)
+            waitFor("restored shortcuts without stale modifiers") { modifierArmed(windows) == false }
             click(R.string.desktop_keyboard)
-            waitFor("dismissed shortcuts") { find(activity.getString(R.string.desktop_key_windows)) == null }
+            waitFor("dismissed shortcuts") { find(windows) == null }
 
             click(R.string.desktop_switch_display, 2)
             click(R.string.desktop_display, 3, 1280, 720)

@@ -45,7 +45,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -189,6 +188,7 @@ import cc.galaxnet.novascale.ui.NovaSectionLabel
 import cc.galaxnet.novascale.ui.NovaSpacing
 import cc.galaxnet.novascale.ui.NovaStatusDot
 import cc.galaxnet.novascale.ui.NovaTheme
+import cc.galaxnet.novascale.ui.novaContent
 import cc.galaxnet.novascale.ui.UiText
 import cc.galaxnet.novascale.ui.asUiText
 import cc.galaxnet.novascale.ui.asString
@@ -727,7 +727,9 @@ internal fun NovaScaleApp(
     val contentIsFullScreen = terminalIsFullScreen || desktop?.busy == true || (browserVisible && browserIsBrowsing && !browserNavigationVisible) ||
         ((destination is AppDestination.Files || destination is AppDestination.TraditionalFiles) && sftpContentFullScreen)
 
+    val contentInsets = WindowInsets.novaContent
     Scaffold(
+        contentWindowInsets = contentInsets,
         containerColor = if (terminalIsFullScreen) {
             Color(adjustTerminalChromeBackground(terminalSettingsState.selectedTheme.background))
         } else {
@@ -778,7 +780,8 @@ internal fun NovaScaleApp(
         bottomBar = {
             if (!contentIsFullScreen) {
                 NavigationBar(
-                    modifier = Modifier.height(64.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                    modifier = Modifier.height(64.dp + contentInsets.asPaddingValues().calculateBottomPadding()),
+                    windowInsets = contentInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                     containerColor = NovaTheme.colors.backgroundSecondary,
                     tonalElevation = 0.dp,
                 ) {

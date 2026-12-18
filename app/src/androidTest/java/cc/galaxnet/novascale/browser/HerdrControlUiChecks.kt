@@ -7,7 +7,6 @@ import android.graphics.Rect
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
@@ -24,6 +23,7 @@ import cc.galaxnet.novascale.remote.SshSecurity
 import cc.galaxnet.novascale.terminalfeature.TerminalThemeCatalog
 import cc.galaxnet.novascale.terminalfeature.chromeColors
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicReference
 
@@ -84,7 +84,7 @@ internal object HerdrControlUiChecks {
         val sent = AtomicReference<HerdrAction?>()
         val colors = TerminalThemeCatalog.default.chromeColors()
         test.runOnMainSync {
-            activity.enableEdgeToEdge()
+            activity.configureNovaWindow()
             activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             activity.setContent { NovaScaleTheme(darkTheme = false) {
             Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.foreground) {

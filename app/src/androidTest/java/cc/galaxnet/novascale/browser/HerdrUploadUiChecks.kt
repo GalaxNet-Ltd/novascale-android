@@ -11,7 +11,6 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +29,7 @@ import cc.galaxnet.novascale.terminalfeature.chromeColors
 import cc.galaxnet.novascale.terminalfeature.upload.TerminalUploadReceipt
 import cc.galaxnet.novascale.terminalfeature.upload.TerminalUploadState
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -64,7 +64,7 @@ internal object HerdrUploadUiChecks {
             val fromClipboard = { upload.value = TerminalUploadState(path = PATH) }
             val cancel = { cancellations++; upload.value = TerminalUploadState() }
             onMain {
-                activity.enableEdgeToEdge()
+                activity.configureNovaWindow()
                 activity.setContent { NovaScaleTheme(darkTheme = false) {
                     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                         if (core.value) HerdrCoreBar(

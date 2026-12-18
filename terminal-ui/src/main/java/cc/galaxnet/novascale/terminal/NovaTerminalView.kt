@@ -17,7 +17,6 @@ import android.text.InputType
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.ActionMode
-import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.Menu
@@ -53,6 +52,8 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         private set
     internal val cellHeight get() = fonts.cellHeight
     internal val mouseTracking get() = !finding && TerminalMouse.enabled(frame?.mouseFlags ?: 0)
+    /** Keep finger holds local on surfaces that require mouse reporting for other gestures. */
+    var preferLocalTouchSelection = false
     private var cursorColor: Int? = null
     private var cursorShape: CursorShape? = null
     private var selectionColor = 0xff3465a4.toInt()
@@ -100,14 +101,16 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         val previous = frame
         if (previous == value) return
         if (previous?.mouseFlags != value.mouseFlags) pointer.cancel(sendRelease = false)
-        if (previous?.rows != value.rows || previous?.columns != value.columns) clearSelection()
-        if (previous?.rows != value.rows) {
+        val rowsChanged = previous?.rows != value.rows
+        if (previous == null || previous.columns != value.columns || previous.rowCount != value.rowCount ||
+            rowsChanged && anchor != null && !keepSelection(previous, value)) clearSelection()
+        if (rowsChanged) {
             hover = null
             accessibleLinks = null
         }
         frame = value
         images.submit(value.images)
-        if (previous?.rows != value.rows && !accessibilityPending &&
+        if (rowsChanged && !accessibilityPending &&
             context.getSystemService(AccessibilityManager::class.java).isEnabled) {
             accessibilityPending = true
             postDelayed(accessibilityUpdate, 100)
@@ -204,21 +207,30 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         if (w != oldw || h != oldh) { pointer.cancel(); renderer.clear(); clearSelection(); deliverGeometry() }
     }
 
-    fun requestTerminalInput(showSoftwareKeyboard: Boolean? = null) {
+    var hardwareKeyboardConnected = resources.configuration.hasPhysicalKeyboard
+        set(value) {
+            if (field == value) return
+            field = value
+            restartInputIfFocused()
+        }
+
+    fun requestTerminalInput(showSoftwareKeyboard: Boolean = true) {
         if (finding) return
         requestFocus()
-        if (showSoftwareKeyboard ?: shouldRequestSoftwareKeyboard(hasHardwareKeyboard())) {
-            post { if (isAttachedToWindow && hasFocus()) context.getSystemService(InputMethodManager::class.java)
-                .showSoftInput(this, InputMethodManager.SHOW_IMPLICIT) }
+        if (hardwareKeyboardConnected) {
+            context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
+        } else if (showSoftwareKeyboard) {
+            post {
+                if (isAttachedToWindow && hasFocus() && !hardwareKeyboardConnected) {
+                    context.getSystemService(InputMethodManager::class.java).showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
         }
     }
     fun releaseTerminalInput() {
         pointer.cancel(); connection?.cancel(); connection = null; accent = 0
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         clearFocus()
-    }
-    private fun hasHardwareKeyboard(): Boolean = InputDevice.getDeviceIds().any { id ->
-        InputDevice.getDevice(id)?.let { !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC } == true
     }
     private fun restartInputIfFocused() {
         if (input != null && isAttachedToWindow && hasFocus() && hasWindowFocus()) {
@@ -227,7 +239,10 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
     override fun onCheckIsTextEditor() = true
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
-        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        // Older IMEs can hold physical letters in a suggestion until after
+        // Enter. Use the same literal text mode as the desktop viewer.
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+            if (hardwareKeyboardConnected) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_FLAG_MULTI_LINE
         outAttrs.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
             EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         outAttrs.initialSelStart = 0; outAttrs.initialSelEnd = 0
@@ -413,9 +428,9 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         TerminalCellPosition(floor(y / fonts.cellHeight).toInt().coerceIn(0, it.rowCount - 1),
             floor(x / fonts.cellWidth).toInt().coerceIn(0, it.columns - 1))
     }
-    internal fun selectWord(x: Float, y: Float) {
-        val snapshot = frame ?: return
-        val point = cell(x, y) ?: return
+    internal fun selectWord(x: Float, y: Float): Pair<TerminalCellPosition, TerminalCellPosition>? {
+        val snapshot = frame ?: return null
+        val point = cell(x, y) ?: return null
         var start = point.column
         while (start > 0 && snapshot.cellTextAt(TerminalCellPosition(point.row, start)).isEmpty()) start--
         var end = start
@@ -427,6 +442,27 @@ class NovaTerminalView @JvmOverloads constructor(context: Context, attrs: Attrib
         while (end + 1 < snapshot.columns && snapshot.cellTextAt(TerminalCellPosition(point.row, end + 1)).isEmpty()) end++
         anchor = TerminalCellPosition(point.row, start); extent = TerminalCellPosition(point.row, end)
         requestFocus(); showSelection()
+        return selectionBounds()
+    }
+    // A live status line or spinner can repaint while the user is copying another row.
+    private fun keepSelection(previous: TerminalRenderSnapshot, next: TerminalRenderSnapshot): Boolean {
+        if (!preferLocalTouchSelection) return false
+        val (start, end) = selectionBounds() ?: return false
+        for (index in start.row..end.row) {
+            val old = previous.rows.getOrNull(index) ?: return false
+            val new = next.rows.getOrNull(index) ?: return false
+            if (old.rowIndex != index || new.rowIndex != index) return false
+            if (old !== new && (old.cellText == null || old.cellText != new.cellText)) return false
+        }
+        return true
+    }
+    internal fun extendWordSelection(word: Pair<TerminalCellPosition, TerminalCellPosition>, x: Float, y: Float) {
+        if (anchor == null) return
+        val point = cell(x, y) ?: return
+        anchor = minOf(word.first, point)
+        extent = maxOf(word.second, point)
+        actionMode?.invalidateContentRect()
+        postInvalidateOnAnimation()
     }
     private fun selectionBounds(): Pair<TerminalCellPosition, TerminalCellPosition>? {
         val a = anchor ?: return null; val b = extent ?: return null

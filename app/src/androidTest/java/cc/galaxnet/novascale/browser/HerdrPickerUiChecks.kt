@@ -8,13 +8,13 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import cc.galaxnet.novascale.NovaScaleApplication
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.herdr.*
 import cc.galaxnet.novascale.ui.NovaScaleTheme
+import cc.galaxnet.novascale.ui.configureNovaWindow
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +43,7 @@ internal class HerdrPickerUiChecks(
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val controller = HerdrController(app, app.tailnetBackend, scope, core = true)
         try {
-            test.runOnMainSync { activity.enableEdgeToEdge() }
+            test.runOnMainSync { activity.configureNovaWindow() }
             show {
                 HerdrCorePicker(
                     controller, host, inventory, onDismiss = {}, busy = false, onRefresh = {},

@@ -6,6 +6,7 @@ import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -69,30 +71,34 @@ internal fun IncomingShareScreen(app: NovaScaleApplication, model: ShareModel) {
         is ShareDestination.Shell -> {
             val context = LocalContext.current
             val group = route.target.group
-            TerminalScreen(
-                terminalSessions = app.terminalSessions, sessionKey = group.key, hostId = group.hostId,
-                peer = group.peer, tailnetState = network.connection, initialConfig = route.config,
-                terminalSettings = terminal.settings, terminalTheme = terminal.selectedTheme,
-                onTerminalFontSize = settings::setFontSize, onKeyOrder = settings::setKeyOrder,
-                onExit = share::cancel, onEditSshSettings = null,
-                onOpenNewWindow = {
-                    context.startActivity(TerminalWindowIntent.create(context, group.peer, group.key))
-                },
-                incoming = share, shareTarget = route.target,
-            )
+            SharedTerminalFrame(terminal.selectedTheme.background) {
+                TerminalScreen(
+                    terminalSessions = app.terminalSessions, sessionKey = group.key, hostId = group.hostId,
+                    peer = group.peer, tailnetState = network.connection, initialConfig = route.config,
+                    terminalSettings = terminal.settings, terminalTheme = terminal.selectedTheme,
+                    onTerminalFontSize = settings::setFontSize, onKeyOrder = settings::setKeyOrder,
+                    onExit = share::cancel, onEditSshSettings = null,
+                    onOpenNewWindow = {
+                        context.startActivity(TerminalWindowIntent.create(context, group.peer, group.key))
+                    },
+                    incoming = share, shareTarget = route.target,
+                )
+            }
         }
         is ShareDestination.Herdr -> {
             if (app.herdrControllers[route.key] !== route.attachment) {
                 LaunchedEffect(route) { model.finish() }
                 return
             }
-            HerdrScreen(
-                controller = route.attachment.controller, config = route.config, hostName = route.attachment.hostName,
-                settings = terminal.settings, theme = terminal.selectedTheme, onKeyOrder = settings::setKeyOrder,
-                onDetach = share::cancel, onClose = { if (share.pending) model.back() else model.closeHerdr() },
-                onEditSshSettings = null,
-                incoming = share, browseSessions = route.retained == null, retainedTarget = route.retained,
-            )
+            SharedTerminalFrame(terminal.selectedTheme.background) {
+                HerdrScreen(
+                    controller = route.attachment.controller, config = route.config, hostName = route.attachment.hostName,
+                    settings = terminal.settings, theme = terminal.selectedTheme, onKeyOrder = settings::setKeyOrder,
+                    onDetach = share::cancel, onClose = { if (share.pending) model.back() else model.closeHerdr() },
+                    onEditSshSettings = null,
+                    incoming = share, browseSessions = route.retained == null, retainedTarget = route.retained,
+                )
+            }
             PaywallHost(app.billing) { app.herdrUsage }
         }
         is ShareDestination.Folder -> {
@@ -109,10 +115,20 @@ internal fun IncomingShareScreen(app: NovaScaleApplication, model: ShareModel) {
     }
 }
 
+@Composable
+private fun SharedTerminalFrame(background: Int, content: @Composable () -> Unit) {
+    Box(
+        Modifier.fillMaxSize()
+            .background(Color(adjustTerminalChromeBackground(background)))
+            .windowInsetsPadding(WindowInsets.novaContent),
+    ) { content() }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ShareFrame(title: String, root: Boolean, onBack: () -> Unit, content: @Composable () -> Unit) {
     Scaffold(
+        contentWindowInsets = WindowInsets.novaContent,
         containerColor = NovaTheme.colors.backgroundPrimary,
         topBar = {
             TopAppBar(

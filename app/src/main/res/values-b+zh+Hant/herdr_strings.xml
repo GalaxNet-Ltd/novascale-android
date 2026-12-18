@@ -8,5 +8,4 @@
     <string name="herdr_session_name">新工作階段名稱</string>
     <string name="herdr_open_session">開啟工作階段</string>
     <string name="herdr_retry">重試</string>
-    <string name="herdr_input_stale">傳送輸入前畫面發生變化，請重試。</string>
 </resources>
