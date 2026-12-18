@@ -141,10 +141,17 @@ internal object ReviewFixesChecks {
         click(R.string.keep_session)
         test.runOnMainSync { dark.value = false; dialog.value = true }
         screenshot("destructive-light")
+        click(R.string.keep_session)
+        until("Dialog did not close") { find(text(R.string.keep_session)) == null }
         test.runOnMainSync {
             activity.configureNovaWindow()
             activity.setContent { NovaScaleTheme(false) { OnboardingScreen(false, false) {} } }
         }
+        until("Missing Android source highlight") { find(text(R.string.onboard_source)) != null }
+        // Exercise Back and capture the welcome page after the window transition has settled.
+        click(R.string.onboard_next)
+        click(R.string.onboard_back)
+        until("Back did not return to the welcome page") { button(R.string.onboard_skip) != null }
         screenshot("onboarding-tailnets")
         for ((title, name) in listOf(
             R.string.onboard_tools_title to "tools",
@@ -154,6 +161,9 @@ internal object ReviewFixesChecks {
         )) {
             click(R.string.onboard_next)
             until("Missing onboarding page $name") { find(text(title)) != null }
+            if (title == R.string.onboard_tools_title) {
+                until("Missing libghostty highlight") { find(text(R.string.onboard_ghostty)) != null }
+            }
             screenshot("onboarding-$name")
         }
         test.runOnMainSync { activity.setContent {} }

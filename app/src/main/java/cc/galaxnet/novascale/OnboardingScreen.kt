@@ -7,6 +7,7 @@ package cc.galaxnet.novascale
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,11 +21,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cc.galaxnet.novascale.core.TailnetState
@@ -34,34 +34,40 @@ import cc.galaxnet.novascale.ui.NovaTheme
 
 private data class Tip(val icon: ImageVector, @StringRes val text: Int)
 private data class OnboardingPage(
-    val icon: ImageVector?,
+    val feature: TourFeature,
+    @StringRes val highlight: Int,
     @StringRes val title: Int,
     @StringRes val summary: Int,
     val tips: List<Tip>,
 )
 
 private val pages = listOf(
-    OnboardingPage(null, R.string.onboard_network_title, R.string.onboard_network_body, listOf(
+    OnboardingPage(TourFeature.Hosts, R.string.onboard_source,
+        R.string.onboard_network_title, R.string.onboard_network_body, listOf(
         Tip(NovaIcons.Hosts, R.string.onboard_discover),
         Tip(NovaIcons.Server, R.string.onboard_switch),
         Tip(NovaIcons.Add, R.string.onboard_direct),
     )),
-    OnboardingPage(NovaIcons.Terminal, R.string.onboard_tools_title, R.string.onboard_tools_body, listOf(
+    OnboardingPage(TourFeature.Shell, R.string.onboard_ghostty,
+        R.string.onboard_tools_title, R.string.onboard_tools_body, listOf(
         Tip(Icons.Outlined.PushPin, R.string.onboard_pin),
         Tip(NovaIcons.Detach, R.string.onboard_detach),
         Tip(NovaIcons.Files, R.string.onboard_files),
     )),
-    OnboardingPage(Icons.Outlined.DashboardCustomize, R.string.onboard_herdr_title, R.string.onboard_herdr_body, listOf(
+    OnboardingPage(TourFeature.Herdr, R.string.onboard_modes,
+        R.string.onboard_herdr_title, R.string.onboard_herdr_body, listOf(
         Tip(Icons.Outlined.Inbox, R.string.onboard_core),
         Tip(NovaIcons.Terminal, R.string.onboard_remote),
         Tip(Icons.Outlined.Notifications, R.string.onboard_alerts),
     )),
-    OnboardingPage(Icons.Outlined.DesktopWindows, R.string.desktop_title, R.string.onboard_desktop_body, listOf(
+    OnboardingPage(TourFeature.Desktop, R.string.onboard_rustdesk,
+        R.string.desktop_title, R.string.onboard_desktop_body, listOf(
         Tip(NovaIcons.Privacy, R.string.desktop_guide),
         Tip(NovaIcons.Gestures, R.string.onboard_input),
         Tip(Icons.Outlined.Monitor, R.string.onboard_displays),
     )),
-    OnboardingPage(Icons.Outlined.Language, R.string.onboard_browser_title, R.string.onboard_browser_body, listOf(
+    OnboardingPage(TourFeature.Browser, R.string.onboard_tailnet,
+        R.string.onboard_browser_title, R.string.onboard_browser_body, listOf(
         Tip(NovaIcons.Server, R.string.onboard_port),
         Tip(Icons.Outlined.Tab, R.string.onboard_tabs),
         Tip(Icons.Outlined.StarOutline, R.string.onboard_favorites),
@@ -73,9 +79,11 @@ internal fun OnboardingScreen(busy: Boolean, error: Boolean, onComplete: () -> U
     var page by rememberSaveable { mutableIntStateOf(0) }
     BackHandler(page > 0 && !busy) { page-- }
     val colors = NovaTheme.colors
+    val feature = pages[page].feature
+    val tint by animateColorAsState(feature.tint, label = "Tour background")
     BoxWithConstraints(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(colors.primary.copy(alpha = .12f), colors.backgroundPrimary)))
+            .background(Brush.verticalGradient(listOf(tint.copy(alpha = .22f), colors.backgroundPrimary, colors.backgroundPrimary)))
             .safeDrawingPadding().padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -91,7 +99,7 @@ internal fun OnboardingScreen(busy: Boolean, error: Boolean, onComplete: () -> U
                             PageTips(pages[page], Modifier.weight(1.2f))
                         }
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                             PageHeader(pages[page], Modifier.fillMaxWidth())
                             PageTips(pages[page], Modifier.fillMaxWidth())
                         }
@@ -104,7 +112,7 @@ internal fun OnboardingScreen(busy: Boolean, error: Boolean, onComplete: () -> U
                 pages.indices.forEach { index ->
                     val current = index == page
                     Box(Modifier.height(8.dp).width(if (current) 24.dp else 8.dp)
-                        .background(if (current) colors.primary else colors.borderSubtle, CircleShape))
+                        .background(if (current) feature.ink(colors) else colors.borderSubtle, CircleShape))
                 }
             }
             if (error) Text(stringResource(R.string.onboard_save_error), color = MaterialTheme.colorScheme.error,
@@ -126,18 +134,14 @@ internal fun OnboardingScreen(busy: Boolean, error: Boolean, onComplete: () -> U
 @Composable
 private fun PageHeader(page: OnboardingPage, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(Modifier.size(80.dp), shape = MaterialTheme.shapes.large, color = Color(0xFF3656C9)) {
-            if (page.icon == null) {
-                // The launcher artwork includes its own safe margins.
-                Icon(painterResource(R.drawable.ic_launcher_foreground), null, tint = Color.White)
-            } else {
-                Icon(page.icon, null, Modifier.padding(20.dp), tint = Color.White)
-            }
-        }
+        TourIllustration(page.feature)
+        Text(stringResource(page.highlight), Modifier.padding(top = 16.dp), textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleSmall, color = page.feature.ink(NovaTheme.colors))
         Text(stringResource(page.title), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 20.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite })
+            modifier = Modifier.padding(top = 4.dp).semantics { heading(); liveRegion = LiveRegionMode.Polite })
         Text(stringResource(page.summary), Modifier.padding(top = 8.dp), textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyLarge, color = NovaTheme.colors.textSecondary)
+            style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Heading),
+            color = NovaTheme.colors.textSecondary)
     }
 }
 
@@ -146,10 +150,17 @@ private fun PageTips(page: OnboardingPage, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
         page.tips.forEach { tip ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                val accent = NovaTheme.colors.primary
+                val colors = NovaTheme.colors
+                val accent = when (tip.text) {
+                    R.string.desktop_guide -> colors.statusWarning
+                    R.string.onboard_files, R.string.onboard_favorites -> colors.menuFile
+                    R.string.onboard_alerts, R.string.onboard_discover -> colors.menuGreen
+                    else -> page.feature.ink(colors)
+                }
                 Icon(tip.icon, null, Modifier.background(accent.copy(alpha = .10f), MaterialTheme.shapes.small)
                     .padding(8.dp).size(20.dp), tint = accent)
-                Text(stringResource(tip.text), style = MaterialTheme.typography.bodyMedium, color = NovaTheme.colors.textPrimary)
+                Text(stringResource(tip.text), style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
+                    color = colors.textPrimary)
             }
         }
     }

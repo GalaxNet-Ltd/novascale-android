@@ -446,10 +446,14 @@ native convention.
 
 Home uses Hosts/Sessions inner tabs. Connection details live in the top-right toolbar, using a progress indicator while starting and a semantic status tint with an accessible connection label. Signed-out Hosts provides a login introduction. Live peer counts use “Online: N Nodes”; there is no manual Refresh button.
 
-First-run onboarding pairs a short introduction with three illustrated tips
-on each page. The welcome page uses the launcher mark. The other pages use
-white 40 dp symbols on the same 80 dp blue tile. Keep the soft accent wash,
-monospace headings and accessible page indicators in both themes. Wide
+First-run onboarding introduces the open-source Android app and its
+libghostty terminal. Each page pairs a small window illustration with a
+feature label, heading and three tips. The launcher mark identifies the
+welcome page. Use blue for Hosts, green for SSH, purple for Herdr, cyan
+for Remote Desktop and amber for Browser. The header wash, feature label
+and current page indicator follow the feature color. Keep the main action
+in brand blue and use the theme text colors for the tips. The illustrations
+are decorative. Keep all instructions in the localized text. Wide
 landscape windows place the tips beside the introduction. Content scrolls
 independently above fixed controls and starts at the top on each page.
 Skip on the welcome page and Get started on the final page both record
