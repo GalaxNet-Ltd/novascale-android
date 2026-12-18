@@ -3,6 +3,7 @@
 package cc.galaxnet.novascale.browser;
 
 import android.app.Activity;
+import android.app.ActivityOptions;
 import android.content.ClipData;
 import android.content.ContentProvider;
 import android.content.ContentValues;
@@ -68,7 +69,11 @@ public final class ShareSourceActivity extends Activity {
         send.setType("image/png").putExtra(Intent.EXTRA_STREAM, stream);
         send.setClipData(ClipData.newRawUri("Fixture", testImage));
         if (!"denied".equals(mode)) send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivityForResult(send, 1);
+        if (Build.VERSION.SDK_INT >= 35 && "identified".equals(mode)) {
+            startActivityForResult(send, 1, ActivityOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+        } else {
+            startActivityForResult(send, 1);
+        }
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {

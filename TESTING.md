@@ -13,8 +13,11 @@ checks the bytes under the resolved folder. Change a directory link while
 the confirmation is visible and check that neither destination receives a file.
 
 On API 35 and later the SSH shell fixture also shares a PNG owned by the
-sender in MediaStore. Expect a filename and destination picker with a
-read grant, and rejection without one. On Android user 0, check the same
+sender in MediaStore, both with and without explicit sender identity.
+Expect a filename and destination picker with a read grant, and rejection
+without one. `IncomingShareTest` checks that the live permission check runs
+off the caller thread and a cancellation prevents the metadata query.
+On Android user 0, check the same
 image with `0@media` in the stream and `media` in the clip. The sender
 deletes its test image when the receiver closes.
 

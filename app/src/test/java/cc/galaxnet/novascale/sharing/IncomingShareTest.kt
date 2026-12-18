@@ -3,10 +3,53 @@
 package cc.galaxnet.novascale.sharing
 
 import android.content.Intent
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 
 class IncomingShareTest {
+    @Test fun permissionAndMetadataRunOffTheCallerThreadInOrder() = runBlocking {
+        val caller = Thread.currentThread()
+        var granted = false
+        val name = readGrantedShare(checkRead = {
+            assertNotSame(caller, Thread.currentThread())
+            granted = true
+            true
+        }) {
+            assertTrue(granted)
+            assertNotSame(caller, Thread.currentThread())
+            "photo.png"
+        }
+        assertEquals("photo.png", name)
+        assertNull(readGrantedShare<String>({ false }) { error("Read after permission denial") })
+    }
+
+    @Test fun cancellationDuringLiveCheckPreventsMetadataQuery() = runBlocking {
+        val checking = CompletableDeferred<Unit>()
+        val unblock = CountDownLatch(1)
+        var queried = false
+        val job = launch {
+            readGrantedShare(checkRead = {
+                checking.complete(Unit)
+                check(unblock.await(5, TimeUnit.SECONDS))
+                true
+            }) { queried = true }
+        }
+        try {
+            withTimeout(5_000) { checking.await() }
+            job.cancel()
+        } finally {
+            unblock.countDown()
+        }
+        job.join()
+        assertFalse(queried)
+    }
+
     @Test fun oneStreamEvenIfAndroidMirrorsItIntoTheClip() {
         assertNull(singleAttachment<String>(null, null))
         assertNull(singleAttachment("first", "another"))

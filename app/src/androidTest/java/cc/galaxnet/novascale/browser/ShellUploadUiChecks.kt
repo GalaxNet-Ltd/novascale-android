@@ -105,7 +105,7 @@ internal class ShellUploadUiChecks(
     }
 
     private fun checkMediaShares() {
-        val modes = mutableListOf("denied", "plain")
+        val modes = mutableListOf("denied", "plain", "identified")
         if (activity.getSystemService(UserManager::class.java)?.isSystemUser == true) modes.add("qualified")
         for (mode in modes) {
             onMain {

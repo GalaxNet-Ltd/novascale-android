@@ -3,7 +3,9 @@
 package cc.galaxnet.novascale.sharing
 
 import android.app.Application
-import android.net.Uri
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.CancellationSignal
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
@@ -59,11 +61,21 @@ internal sealed interface ShareDestination {
     ) : ShareDestination
 }
 
+// The live permission check is a blocking call without a CancellationSignal.
+// A timeout or Back while it is running must prevent the subsequent metadata query.
+internal suspend fun <T> readGrantedShare(checkRead: () -> Boolean, read: () -> T): T? =
+    withContext(Dispatchers.IO) {
+        if (!checkRead()) return@withContext null
+        ensureActive()
+        read()
+    }
+
 /** Only an Activity's retained model can own an incoming grant. Nothing here enters saved state. */
 internal class ShareModel(application: Application) : AndroidViewModel(application) {
     private val app = application as NovaScaleApplication
     private val ticket = Any()
     private var sourceSignal: CancellationSignal? = null
+    private var sourceJob: Job? = null
     private var resolving: Job? = null
     private var invalidation: AutoCloseable? = null
     private var closeFolder: (() -> Unit)? = null
@@ -85,32 +97,38 @@ internal class ShareModel(application: Application) : AndroidViewModel(applicati
     // Acquired and released on Main. A concurrent intent cannot replace a pending source.
     private companion object { var owner: Any? = null }
 
-    fun start(uri: Uri?) {
+    fun start(source: ShareSource?) {
         started = true
-        if (uri == null || owner != null) {
+        if (source == null || owner != null) {
             error = if (owner != null) R.string.share_in_progress else R.string.share_invalid
             return
         }
         owner = ticket
+        val uri = source.uri
+        val uid = source.mediaCallerUid
         val signal = CancellationSignal()
         sourceSignal = signal
         val deadline = viewModelScope.launch {
             delay(15_000)
             if (sourceSignal === signal) {
-                sourceSignal = null
+                cancelSource()
                 releaseTicket()
                 error = R.string.share_invalid
-                launch(Dispatchers.IO) { signal.cancel() }
             }
         }
-        viewModelScope.launch {
+        sourceJob = viewModelScope.launch {
             val metadata = try {
-                withContext(Dispatchers.IO) { app.contentResolver.describeShare(uri, signal) }
+                readGrantedShare(checkRead = {
+                    uid == null || (Build.VERSION.SDK_INT >= 35 &&
+                        app.checkContentUriPermissionFull(uri, -1, uid, Intent.FLAG_GRANT_READ_URI_PERMISSION) ==
+                        PackageManager.PERMISSION_GRANTED)
+                }) { app.contentResolver.describeShare(uri, signal) }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { null }
             deadline.cancel()
             if (finished || sourceSignal !== signal) return@launch
             sourceSignal = null
+            sourceJob = null
             if (metadata == null) {
                 releaseTicket()
                 error = R.string.share_invalid
@@ -218,7 +236,17 @@ internal class ShareModel(application: Application) : AndroidViewModel(applicati
     fun finish() {
         if (finished) return
         finished = true
+        cancelSource()
         release()
+    }
+
+    private fun cancelSource() {
+        val signal = sourceSignal ?: return
+        sourceSignal = null
+        sourceJob?.cancel()
+        sourceJob = null
+        // onCleared can run after viewModelScope is cancelled, and provider cancellation may block.
+        CoroutineScope(Dispatchers.IO).launch { signal.cancel() }
     }
 
     // The interactive viewer can outlive a dismissed receipt. A later share
@@ -230,8 +258,6 @@ internal class ShareModel(application: Application) : AndroidViewModel(applicati
     override fun onCleared() {
         finish()
         invalidation?.close()
-        // A provider can block a query even after the coroutine has been cancelled.
-        sourceSignal?.let { signal -> CoroutineScope(Dispatchers.IO).launch { signal.cancel() } }
         releaseTicket()
     }
 }
