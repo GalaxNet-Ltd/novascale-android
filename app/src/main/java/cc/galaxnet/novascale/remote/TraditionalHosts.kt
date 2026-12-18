@@ -22,6 +22,7 @@ internal data class TraditionalHost(
     val address: String = "",
     val port: String = "22",
     val transport: SshTransport = SshTransport.DIRECT,
+    val tailnetProfileId: String? = null,
 ) {
     val endpoint: String get() = if (address.isBlank()) "" else
         (if (address.contains(':')) "[$address]" else address) + ":$port"
@@ -51,6 +52,7 @@ internal class TraditionalHostRepository(private val context: Context, scope: Co
         try {
             for (host in database.hosts().all()) {
                 if (host.pendingDelete) {
+                    (context.applicationContext as cc.galaxnet.novascale.NovaScaleApplication).sftpFavorites.removeHost(host.id)
                     desktopSecrets.deleteHost(host.id)
                     profiles.removeDurably(host.id)
                     database.runInTransaction {
@@ -69,7 +71,7 @@ internal class TraditionalHostRepository(private val context: Context, scope: Co
                 // An unreadable profile must not hide a host or prevent its repair/deletion.
                 val config = runCatching { profiles.load(row.id) }.getOrNull()
                 TraditionalHost(row.id, row.name, config?.host.orEmpty(), config?.port ?: "22",
-                    config?.transport ?: SshTransport.DIRECT)
+                    config?.transport ?: SshTransport.DIRECT, config?.tailnetProfileId)
             }
             mutableError.value = false
         } catch (error: Exception) {
@@ -82,6 +84,7 @@ internal class TraditionalHostRepository(private val context: Context, scope: Co
         mutex.withLock {
             recover()
             profiles.migrateLegacyTailnet(context, profileId, database.hosts().all().map { it.id }.toSet())
+            recover() // Migrated traditional routes are now bound to the legacy profile.
         }
     }
 
@@ -118,14 +121,14 @@ internal class TraditionalHostRepository(private val context: Context, scope: Co
         require(name.isNotBlank() && name.length <= 128 && config.validate() == null)
         mutex.withLock {
             recover()
-            val host = TraditionalHost(existing?.id ?: "traditional:" + UUID.randomUUID(), name.trim(),
-                config.host, config.port, config.transport)
-            require(existing == null || database.hosts().all().any { it.id == existing.id }) { "Host no longer exists" }
-            // The DB transaction is one row write containing metadata and the
-            // encrypted intent. A restart can safely finish either operation.
             val scoped = if (config.transport == SshTransport.TAILNET) config.copy(
                 tailnetProfileId = config.tailnetProfileId ?: activeProfileId(),
             ) else config.copy(tailnetProfileId = null)
+            val host = TraditionalHost(existing?.id ?: "traditional:" + UUID.randomUUID(), name.trim(),
+                scoped.host, scoped.port, scoped.transport, scoped.tailnetProfileId)
+            require(existing == null || database.hosts().all().any { it.id == existing.id }) { "Host no longer exists" }
+            // The DB transaction is one row write containing metadata and the
+            // encrypted intent. A restart can safely finish either operation.
             val encrypted = profiles.encrypt(host.id, scoped)
             if (existing != null) {
                 val old = profiles.load(existing.id)

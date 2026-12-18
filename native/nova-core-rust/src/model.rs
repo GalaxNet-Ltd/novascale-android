@@ -37,6 +37,8 @@ pub struct StartRequest {
     pub herdr_executable: String,
     #[serde(default)]
     pub herdr_session_name: Option<String>,
+    #[serde(default)]
+    pub herdr_existing_only: bool,
     #[serde(default = "default_enabled")]
     pub herdr_improve_text_contrast: bool,
     #[serde(default = "default_enabled")]
@@ -193,6 +195,8 @@ pub enum Command {
     },
     HerdrAttach {
         session_name: String,
+        #[serde(default)]
+        existing_only: bool,
     },
     HerdrCoreAttach(crate::herdr_core::Attach),
     HerdrCoreCreate(crate::herdr_core::Creation),
@@ -257,6 +261,8 @@ pub enum Command {
         local_fd: TransferredFd,
         #[serde(default)]
         total_bytes: Option<u64>,
+        #[serde(default)]
+        reviewed_directory: Option<String>,
     },
     SftpDownload {
         request_id: String,

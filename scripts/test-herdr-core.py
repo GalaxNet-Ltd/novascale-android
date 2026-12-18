@@ -36,6 +36,7 @@ INPUTS = (b"v=713; printf 'NOVA_CORE_%s\\n' $v; stty size\r",
           b"\\033]7501;state=blocked:id=build:kind=permission\\007\"; read fixture'\r")
 UPLOAD = dict(terminal="t2", name="fixture.txt", data=base64.b64encode(b"private fixture\n").decode())
 PICKER_UPLOAD = dict(terminal="t3", name="document.txt", data=base64.b64encode(b"picker fixture\n").decode())
+SHARE_UPLOAD = dict(terminal="t3", name="fixture data.bin", data=base64.b64encode(bytes(range(256))).decode())
 COMPLETION = (b"printf '\\033]7501;state=working\\007'; sleep 1; "
               b"printf '\\033]7501;state=done\\007\\033]7501;state=done\\007'; sleep 1\r")
 RETAINED_LINK = b"printf '\\033]8;;https://fixture.invalid/core\\007NOVA_CORE_RETAINED_%s\\033]8;;\\007\\n' $v\r"
@@ -97,6 +98,7 @@ class IsolatedCore:
         self.created = 0
         self.uploaded = False
         self.picker_uploaded = False
+        self.share_uploaded = False
         self.clipboard_upload = None
         self.paste_state = 0
         self.input_count = 0
@@ -193,6 +195,9 @@ class IsolatedCore:
                     return
                 if method == "terminal.put" and params == PICKER_UPLOAD and not self.picker_uploaded:
                     self.picker_uploaded = True
+                    return
+                if method == "terminal.put" and params == SHARE_UPLOAD and not self.share_uploaded and not self.peer_id:
+                    self.share_uploaded = True
                     return
                 if method == "terminal.put" and not self.peer_id and self.picker_uploaded and self.clipboard_upload is None:
                     png = clipboard_png(params)
@@ -419,6 +424,10 @@ def main():
         files = list(server.core.options["cwd"].rglob(name))
         if len(files) != 1 or files[0].parent.name != "t3" or files[0].read_bytes() != png:
             raise SystemExit("Herdr Core clipboard image failed storage verification")
+        shared = [p for p in files[0].parent.iterdir() if p.is_file() and p.stat().st_size == 256
+                  and p.read_bytes() == bytes(range(256))]
+        if not server.core.share_uploaded or len(shared) != 1:
+            raise SystemExit("Herdr Core incoming file failed storage verification")
     if (result.returncode or "PASS: Herdr Core" not in result.stdout or server.failed.is_set()
             or server.core.input_count != len(ANDROID_INPUTS) or server.core.paste_state != 2
             or server.core.created != 3 or not server.core.uploaded or not server.core.picker_uploaded):

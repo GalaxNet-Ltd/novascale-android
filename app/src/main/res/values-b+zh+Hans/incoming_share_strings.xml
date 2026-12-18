@@ -1,0 +1,24 @@
+<resources>
+    <string name="share_title">共享到 NovaScale</string>
+    <string name="share_herdr">Herdr</string>
+    <string name="share_folder">SFTP 文件夹</string>
+    <string name="share_destination">选择目标</string>
+    <string name="share_shell_detail">上传到已连接的 SSH 标签页，然后粘贴路径。</string>
+    <string name="share_herdr_detail">使用已打开的会话，或在主机上查找会话。</string>
+    <string name="share_folder_detail">上传到收藏的文件夹或浏览其他文件夹。</string>
+    <string name="share_sessions">已打开的会话</string>
+    <string name="share_discover">在主机上查找会话</string>
+    <string name="share_tui_detail">选择运行中的 TUI 会话。</string>
+    <string name="share_core_detail">选择此 Core 或已注册设备上的终端。</string>
+    <string name="share_favorites">收藏的文件夹</string>
+    <string name="share_star_hint">在 SFTP 浏览器中点按星标，即可将文件夹收藏到这里。</string>
+    <string name="share_unstar">取消收藏 %1$s</string>
+    <string name="share_hosts">浏览已保存的主机</string>
+    <string name="share_no_hosts">没有可用的已保存主机。请检查 Tailnet 或在 NovaScale 中保存主机的 SSH 设置。</string>
+    <string name="share_no_shells">没有可用的已连接标签页。请在 NovaScale 中连接 SSH 终端，然后重新共享文件。</string>
+    <string name="share_invalid">请共享一个可读取的文件或图像。如果访问权限已过期，请从原应用重新共享。</string>
+    <string name="share_in_progress">已有共享任务。请先完成或取消，再重新共享。</string>
+    <string name="share_stale">此目标已不可用。请检查连接并重新选择。</string>
+    <string name="share_upload">上传</string>
+    <string name="share_waiting">所选终端暂不可用。请等待重新连接，或取消后重新选择。</string>
+</resources>

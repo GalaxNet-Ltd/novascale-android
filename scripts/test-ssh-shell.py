@@ -362,6 +362,20 @@ class Handler(socketserver.BaseRequestHandler):
             raise RuntimeError("A file transfer opened a shell or exec channel")
         if fixture.user == "paste":
             return self.paste(channel, command, channel in fixture.ptys)
+        if fixture.user == "share":
+            if command is not None or channel not in fixture.ptys:
+                raise RuntimeError("Unexpected share fixture request")
+            channel.settimeout(35)
+            channel.sendall(b"NOVA_SHARE_OPEN\r\n")
+            expect(channel, b"R")
+            if self.server.paste_dials["share"] != 1:
+                raise RuntimeError("File transfer started before confirmation")
+            channel.sendall(b"NOVA_SHARE_REVIEWED\r\n")
+            expect_document_paste(channel, self.server, ["file", "file", "image", "file", "file"])
+            channel.sendall(b"NOVA_SHARE_PASTED\r\n")
+            expect(channel, b"exit\r")
+            self.server.share_done.set()
+            return 0
         tmux = self.server.tmux
         herdr = self.server.herdr
         if channel in fixture.ptys:
@@ -506,8 +520,9 @@ def main():
         server.bridge_closed = threading.Event()
         server.lock = threading.Lock()
         server.recovery_dials = 0
-        server.paste_dials = {"paste": 0, "paste-tmux": 0}
+        server.paste_dials = {"paste": 0, "paste-tmux": 0, "share": 0}
         server.paste_done = threading.Event()
+        server.share_done = threading.Event()
         server.receipts = []
         server.upload_paths = []
         server.upload_rekeys = []
@@ -540,7 +555,7 @@ def main():
                              "-e", "sshPort", port, "-e", "sshFingerprint", fingerprint,
                              "-e", "herdrSession", server.herdr.name if server.herdr else "dev",
                              f"{package}.test/cc.galaxnet.novascale.browser.ProxyInstrumentation"]
-            result = subprocess.run(command, text=True, stdout=subprocess.PIPE, timeout=155)
+            result = subprocess.run(command, text=True, stdout=subprocess.PIPE, timeout=195)
             print(result.stdout, end="")
             if result.returncode or "PASS: SSH shell" not in result.stdout or server.failed.is_set() or not server.missing.is_set():
                 raise SystemExit("SSH shell instrumentation failed")
@@ -550,12 +565,15 @@ def main():
                 raise SystemExit(f"Expected exactly five SSH probes, saw {server.probes}")
             if not server.bridge_closed.is_set():
                 raise SystemExit("Missing Herdr status subscription teardown")
-            if (not server.paste_done.is_set() or server.paste_dials != {"paste": 4, "paste-tmux": 2}
-                    or server.receipts != ["file", "file", "image", "file"] or len(set(server.upload_paths)) != 4):
-                raise SystemExit("Expected four isolated SFTP uploads and an exact SSH paste transcript")
+            if (not server.paste_done.is_set() or not server.share_done.is_set()
+                    or server.paste_dials != {"paste": 4, "paste-tmux": 2, "share": 2}
+                    or server.receipts != ["file", "file", "image", "file", "file"]
+                    or len(set(server.upload_paths)) != 5):
+                raise SystemExit("Expected five isolated SFTP uploads and an exact SSH paste transcript")
             if server.upload_rekeys != server.upload_paths:
                 raise SystemExit("Expected an independent SSH rekey during each upload")
             print("PASS: SSH, tmux and legacy Herdr uploads with rekeys, explicit direct and copied-path paste.")
+            print("PASS: external share sender, text rejection, attachment review and explicit SSH path paste.")
             print("PASS: requested SSH focus, Herdr status evidence, deduplication and detach.")
             print("PASS: OSC titles, per-event previews and command progress across SSH.")
             print("PASS: healthy tmux retained across long returns and handover, one replacement on timeout, plain shell retained.")

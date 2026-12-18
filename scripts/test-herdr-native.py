@@ -344,15 +344,15 @@ print("APP_WHEEL_OK" if ok else "APP_WHEEL_FAILED", flush=True)
         if result.returncode != 0 or expected_pass not in result.stdout:
             print("Fixture exec stages:", stages)
             raise SystemExit("Herdr JNI instrumentation failed; see output above")
-        if args.ui and receipts != ["file", "image"]:
-            raise SystemExit("Herdr did not confirm both private SFTP transfers")
+        if args.ui and receipts != (["file", "image"] if args.recovery else ["file", "image", "file"]):
+            raise SystemExit("Herdr did not confirm the expected private SFTP transfers")
         if fixture_name:
             expected_socket = fixture_root / "config" / "herdr" / "sessions" / fixture_name / "herdr-client.sock"
             if not expected_socket.is_socket():
                 raise SystemExit("Herdr did not create its client socket in the isolated test namespace")
             if pty_requests:
                 raise SystemExit("Herdr attempted to request an SSH PTY")
-            coverage = "Compose input, live theme/contrast, touch/wheel history, application mouse scrolling, detach, reconnect, close/replace across host entries and same-host session selection" if args.ui else "tagged input, resize and same-server reattach"
+            coverage = "Compose input, live theme/contrast, touch/wheel history, application mouse scrolling, detach, reconnect, close/replace across host entries and same-host session selection, active TUI share with host discovery" if args.ui else "tagged input, resize and same-server reattach"
             if args.recovery:
                 if stages.count("bridge-stalled") != 2 or stages.count("NOVA_HERDR_BRIDGE_V1") != 3:
                     raise SystemExit("The stalled-bridge fault was not exercised")

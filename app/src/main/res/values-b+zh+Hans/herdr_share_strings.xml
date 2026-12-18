@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="herdr_share_no_sessions">没有正在运行的会话。请在 Herdr 中启动会话后刷新。</string>
+    <string name="herdr_share_unsupported">此 Core 不支持上传文件。</string>
+    <string name="herdr_share_switch_title">切换 Herdr 会话？</string>
+    <string name="herdr_share_switch">要断开此设备与 %1$s 的连接并连接到 %2$s 吗？原会话会继续在服务器上运行。</string>
+</resources>

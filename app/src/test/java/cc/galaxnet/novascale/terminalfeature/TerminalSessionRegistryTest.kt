@@ -28,6 +28,54 @@ import org.junit.Test
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class TerminalSessionRegistryTest {
     @Test
+    fun sharePickerReusesOnlyTheChosenLiveShellAndOriginalLogin() = runTest {
+        val runtimes = mutableListOf<FakeTerminalRuntime>()
+        val registry = TerminalSessionRegistry(runtimeFactory = { FakeTerminalRuntime().also(runtimes::add) }, testing = Unit)
+        val original = RemoteConnectionConfig(host = "host", username = "developer")
+        val group = registry.getOrCreate("group", "host", testPeer("host", "Host"), original)
+        group.addTab(connectImmediately = false)
+        group.ensureConnected()
+        var targets = emptyList<ShellShareTarget>()
+        registry.shareTargets.onEach { targets = it }.launchIn(backgroundScope)
+        runCurrent()
+        assertTrue(targets.isEmpty())
+
+        val live = runtimes.first()
+        live.markConnected(ShellInputTarget(4, 7))
+        group.renameTab(1, "Agent")
+        group.attachView().close()
+        group.updateConnectionConfig(original.copy(host = "edited", username = "other"))
+        runCurrent()
+        val agent = targets.single()
+        assertSame(group, agent.group)
+        assertEquals("Agent".asUiText(), agent.title)
+        assertEquals("developer@host:22", agent.endpoint)
+        assertFalse(agent.selected())
+        assertTrue(registry.activate(agent))
+        assertTrue(agent.selected())
+        assertTrue(runtimes.all { it.connectionRequests == listOf(original) })
+
+        group.selectTab(2)
+        assertFalse(agent.selected())
+        live.markConnected(ShellInputTarget(4, 8))
+        assertFalse(registry.activate(agent))
+        runCurrent()
+        val replacement = targets.single()
+        live.markConnected(ShellInputTarget(5, 8))
+        assertFalse(registry.activate(replacement))
+        assertEquals(2, group.selectedTabId.value)
+        runCurrent()
+        val latest = targets.single()
+        live.trusted = false
+        assertFalse(registry.activate(latest))
+        live.trusted = true
+        group.closeTab(1)
+        assertFalse(registry.activate(latest))
+        runCurrent()
+        assertTrue(targets.isEmpty())
+    }
+
+    @Test
     fun handoverNotifiesEachRegisteredRuntimeOnceWithoutDialingOrRevivingClosedTabs() {
         val runtimes = mutableListOf<FakeTerminalRuntime>()
         val registry = TerminalSessionRegistry(runtimeFactory = { FakeTerminalRuntime().also(runtimes::add) }, testing = Unit)
@@ -329,7 +377,12 @@ private class FakeTerminalRuntime : TerminalRuntime {
         if (!mutableState.value.connected && !mutableState.value.busy) connect(config)
     }
     fun failAuthentication() { mutableState.value = TerminalConnectionState() }
-    fun markConnected() { mutableState.value = TerminalConnectionState(connected = true) }
+    fun markConnected(input: ShellInputTarget? = null) {
+        mutableState.value = TerminalConnectionState(connected = true, inputTarget = input)
+    }
+    var trusted = true
+    override fun shareEndpoint(target: ShellInputTarget): String? = connectionRequests.lastOrNull()
+        ?.takeIf { trusted && state.value.inputTarget == target }?.let { "${it.username}@${it.endpoint}" }
     override fun acceptHostKey() = Unit
     override fun rejectHostKey() = Unit
     override fun send(bytes: ByteArray) = Unit

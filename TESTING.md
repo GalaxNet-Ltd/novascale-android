@@ -1,5 +1,28 @@
 # NovaScale Android MVP Test Guide
 
+## Receive an Android share
+
+Use a disposable device with matching debug and instrumentation APKs.
+The test APK launches a separate sender with a private provider, a temporary
+read grant and a pipe of unknown length. The SSH shell, native Herdr TUI, Core
+and SFTP link fixtures below exercise the installed receiver. Check the remote
+bytes, the absence of input before confirmation, the paste without Enter,
+the retained Core visit and a starred folder after leaving Files.
+The SFTP case kills the separate test provider during the first open and
+checks the bytes under the resolved folder. Change a directory link while
+the confirmation is visible and check that neither destination receives a file.
+
+On a device with Photos and Files, send an image and a text file. Check
+that selected text alone, missing grants and multiple files cannot upload.
+Start with the app closed, then repeat with an active SSH tab, a detached
+TUI session and Core on a registered machine. Verify that discovery lists
+existing sessions only and an exhausted allowance blocks a new visit.
+Switch targets during review, interrupt the provider, rotate, press Back
+and kill the process. Check for duplicate writes and stale paste actions.
+Try an occupied name, a dangling link, a replaced favorite directory,
+a changed host key and a different active profile. Each must require a
+new choice or stop. Check large text, TalkBack and hardware keyboard input.
+
 ## Settings, launcher and action menus
 
 Install the Community debug and androidTest APKs on a disposable AVD and
@@ -668,7 +691,10 @@ ADB port to it. Run `ProxyInstrumentation` with `-e suite sftp-links -e sshPort
 package. The fixture is loopback-only, refuses shell access, and contains only
 synthetic data in a temporary directory. Stop it and remove the ADB reverse after
 testing. The fixture additionally checks a server whose REALPATH leaves the final
-link unresolved: saving must fail without replacing that link or losing the edit.
+link unresolved. Saving must fail without replacing that link or losing the edit.
+On API 29 and later the suite also downloads delayed JSON and CSV fixtures
+into Android Downloads. It checks the indexed size before reading back the
+contents and removes the test documents afterward.
 
 1. From the same host detail view, open **Files**. It must use the saved SSH profile and connect automatically without showing editable SSH fields.
 2. Confirm the same first-use and changed-host-key policy as the terminal.
@@ -680,7 +706,7 @@ link unresolved: saving must fail without replacing that link or losing the edit
 8. Confirm hidden dotfiles are omitted initially. Use the action menu to show them, search the current folder, and exercise all six name/date/size sort orders. Entering a folder or going to its parent must clear the old in-folder search and dismiss its keyboard.
 9. In a disposable writable directory, create a file and folder, rename each, and verify attempts to create or rename onto an existing item are rejected without changing that item.
 10. Upload a file with Android's document picker. Confirm transfer progress appears for a large file, cancellation removes the hidden remote temporary, and a completed upload matches the local SHA-256 hash.
-11. Download a remote file with Android's create-document picker. Confirm its SHA-256 hash, then cancel a second large download and verify the partial local document is removed.
+11. Download a remote file with Android's create-document picker. Check the size in Files before opening it or refreshing the media index. Confirm its SHA-256 hash, then cancel a second large download and verify the partial local document is removed.
 12. Delete the test file through the destructive confirmation. Confirm a non-empty folder cannot be deleted, then empty it and delete it through the folder confirmation.
 13. Interrupt upload/download by closing Files and by dropping the network in a disposable test. NovaScale must close the transferred descriptor, clean up partial state where the provider/server permits it, keep raw remote errors out of UI/logs, and reconnect on the next Files launch.
 14. Start a large download, switch to **Settings**, optionally open a Settings detail, and tap **Home**. NovaScale must restore the same Files directory and transfer card rather than Hosts or Host Detail, and the transfer must continue to completion. Repeat the section switch in the opposite direction to confirm both tabs retain their own detail destination.

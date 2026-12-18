@@ -94,7 +94,11 @@ class NovaScaleApplication : Application() {
     internal val tailnetProfiles: cc.galaxnet.novascale.tailnet.TailnetProfileController by lazy {
         cc.galaxnet.novascale.tailnet.TailnetProfileController(
             cc.galaxnet.novascale.tailnet.TailnetProfileRepository(this,
-                traditionalHosts::migrateLegacyTailnet, { id -> traditionalHosts.removeTailnetMetadata(id); browserLibrary.removeProfile(id) }, paywall = billing.manager),
+                traditionalHosts::migrateLegacyTailnet, { id ->
+                    traditionalHosts.removeTailnetMetadata(id)
+                    browserLibrary.removeProfile(id)
+                    sftpFavorites.removeProfile(id)
+                }, paywall = billing.manager),
             tailnetBackend, applicationScope,
             configuration = { it.configuration(this, androidTailnetHostname()) },
             beforeSwitch = {
@@ -131,6 +135,7 @@ class NovaScaleApplication : Application() {
         it.setImproveTextContrast(herdrAppearance.second)
     }
 
+    internal val sftpFavorites by lazy { cc.galaxnet.novascale.files.SftpFavorites(this) }
     internal val browserLibrary by lazy { cc.galaxnet.novascale.browser.BrowserLibrary(this) }
     internal val browserProxy by lazy { BrowserProxyController(tailnetBackend, applicationScope) }
     internal val browserAudio by lazy { BrowserAudioController(this, browserProxy, preferences.browserAudio, applicationScope) }

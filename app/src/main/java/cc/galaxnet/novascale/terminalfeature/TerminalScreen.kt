@@ -95,6 +95,8 @@ import cc.galaxnet.novascale.core.TailnetPeer
 import cc.galaxnet.novascale.remote.HostKeyConfirmationDialog
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.remote.SshTransport
+import cc.galaxnet.novascale.sharing.IncomingShare
+import cc.galaxnet.novascale.sharing.ShareUploadDialog
 import cc.galaxnet.novascale.terminal.NovaTerminalView
 import cc.galaxnet.novascale.terminalfeature.upload.TerminalUploadReceipt
 import cc.galaxnet.novascale.terminalfeature.upload.terminalClipboardPaste
@@ -147,13 +149,15 @@ internal fun TerminalScreen(
     onTerminalFontSize: (Float) -> Unit,
     onExit: () -> Unit,
     onOpenNewWindow: () -> Unit,
-    onEditSshSettings: () -> Unit,
+    onEditSshSettings: (() -> Unit)?,
     onKeyOrder: (List<String>) -> Unit = {},
     linkOptions: TerminalLinkOptions = TerminalLinkOptions(),
+    incoming: IncomingShare? = null,
+    shareTarget: ShellShareTarget? = null,
 ) {
     val chrome = remember(terminalTheme) { terminalTheme.chromeColors() }
-    val group = remember(terminalSessions, sessionKey, initialConfig) {
-        terminalSessions.getOrCreate(
+    val group = remember(terminalSessions, sessionKey, initialConfig, shareTarget) {
+        shareTarget?.group ?: terminalSessions.getOrCreate(
             key = sessionKey,
             hostId = hostId,
             peer = peer,
@@ -177,7 +181,8 @@ internal fun TerminalScreen(
     val controller = tab.runtime
     val state by key(controller) { controller.state.collectAsStateWithLifecycle() }
     val viewAttachmentId = remember(group) { UUID.randomUUID().toString() }
-    val routeReady = tab.config.transport == SshTransport.DIRECT || tailnetState is TailnetState.Running
+    val routeReady = (controller.activeTransport ?: tab.config.transport) == SshTransport.DIRECT ||
+        tailnetState is TailnetState.Running
     if (routeReady) {
         LifecycleResumeEffect(controller, viewAttachmentId, tab.config) {
             controller.setPresented(viewAttachmentId, true, tab.config)
@@ -253,12 +258,33 @@ internal fun TerminalScreen(
     TerminalSystemBars(chrome)
 
     BackHandler {
-        if (uploads?.state?.value?.busy == true) uploads.cancel() else detachTerminal()
+        if (uploads?.state?.value?.busy == true && uploads.visibleTo(incoming)) uploads.cancel() else detachTerminal()
     }
 
-    if (uploads != null && upload != null) {
+    if (incoming != null && shareTarget != null) {
+        DisposableEffect(incoming, shareTarget) {
+            onDispose { shareTarget.uploads?.cancelOwned(incoming) }
+        }
+        if (incoming.pending) {
+            fun ready() = displayed?.input == shareTarget.input && terminalView != null &&
+                uploads != null && uploads === shareTarget.uploads && uploads.availableForShare() &&
+                routeReady && stillSelected() && shareTarget.selected()
+            ShareUploadDialog(
+                share = incoming,
+                destination = "${shareTarget.title.asString()} · ${shareTarget.endpoint}",
+                enabled = ready(),
+            ) {
+                shareTarget.uploads?.shared(
+                    displayed.takeIf { ready() }, incoming,
+                    stillSelected = shareTarget::selected,
+                )
+            }
+        }
+    }
+
+    if (incoming?.pending != true && uploads != null && upload != null && uploads.visibleTo(incoming)) {
         fun canPaste() = displayed != null && terminalView != null && stillSelected() &&
-            uploads.targetFor(upload) == displayed
+            uploads.targetFor(upload) == displayed && controller.shareEndpoint(displayed.input) != null
         TerminalUploadReceipt(
             upload = upload,
             canPaste = canPaste(),
@@ -283,24 +309,28 @@ internal fun TerminalScreen(
         controller.applyTheme(terminalTheme.toNativeTheme())
     }
 
-    LaunchedEffect(tailnetState, group, initialConfig) {
-        if ((initialConfig.transport == SshTransport.DIRECT || tailnetState is TailnetState.Running) && initialConfig.validate() == null) {
+    LaunchedEffect(tailnetState, group, initialConfig, shareTarget) {
+        if (shareTarget == null && (initialConfig.transport == SshTransport.DIRECT ||
+                tailnetState is TailnetState.Running) && initialConfig.validate() == null) {
             group.ensureConnected()
         }
     }
 
+    // Keep the keyboard out of the way until upload and the explicit path decision finish.
+    val shareInProgress = incoming != null && (incoming.pending || upload?.idle == false)
     LaunchedEffect(
         selectedTabId,
         terminalView,
         state.connected,
         state.snapshot != null,
+        shareInProgress,
     ) {
         val view = terminalView ?: return@LaunchedEffect
         val target = selectedTabId to view
         if (
             state.connected &&
             state.snapshot != null &&
-            !terminalInputCollapsed && !find.active &&
+            !terminalInputCollapsed && !find.active && !shareInProgress &&
             lastAutoInputTarget != target
         ) {
             lastAutoInputTarget = target
@@ -456,7 +486,7 @@ internal fun TerminalScreen(
             tab = tab,
             settings = terminalSettings,
             hostDisplayName = hostDisplayName,
-            status = if (upload?.busy == true) {
+            status = if (upload?.busy == true && uploads?.visibleTo(incoming) == true) {
                 stringResource(R.string.terminal_clipboard_uploading)
             } else if (state.shellChoices != null) {
                 stringResource(R.string.terminal_status_ssh_authenticated)
@@ -641,10 +671,10 @@ internal fun TerminalScreen(
                 tailnetRunning = (initialConfig.transport == SshTransport.DIRECT || tailnetState is TailnetState.Running),
                 configurationValid = initialConfig.validate() == null,
                 onRetry = { controller.connect(tab.config) },
-                onEditSshSettings = {
+                onEditSshSettings = if (onEditSshSettings == null) null else ({
                     resignTerminalInput()
                     onEditSshSettings()
-                },
+                }),
             )
         }
     }
@@ -878,7 +908,7 @@ private fun TerminalConnectionSurface(
     tailnetRunning: Boolean,
     configurationValid: Boolean,
     onRetry: () -> Unit,
-    onEditSshSettings: () -> Unit,
+    onEditSshSettings: (() -> Unit)?,
 ) {
     Box(
         modifier = modifier
@@ -936,7 +966,7 @@ private fun TerminalConnectionSurface(
                     if (tailnetRunning && configurationValid) {
                         NovaPrimaryButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
                     }
-                    TextButton(onClick = onEditSshSettings) {
+                    if (onEditSshSettings != null) TextButton(onClick = onEditSshSettings) {
                         Text(stringResource(R.string.feature_ssh_settings))
                     }
                 }

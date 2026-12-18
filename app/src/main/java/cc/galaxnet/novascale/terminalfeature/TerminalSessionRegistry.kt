@@ -17,9 +17,15 @@ import cc.galaxnet.novascale.ui.asUiText
 import cc.galaxnet.novascale.ui.uiText
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 internal data class TerminalSessionSummary(
@@ -42,6 +48,26 @@ internal data class TerminalSessionTab(
     val config: RemoteConnectionConfig,
     val hasCustomTitle: Boolean = false,
 )
+
+/** Only usable in this process. Neither a tab number nor the displayed title identifies a shell. */
+internal class ShellShareTarget(
+    val group: TerminalSessionGroup,
+    val tabId: Int,
+    val title: UiText,
+    val endpoint: String,
+    val input: ShellInputTarget,
+    private val runtime: TerminalRuntime,
+) {
+    internal val uploads get() = runtime.uploads
+    internal fun current(): Boolean =
+        !group.isClosed.value && group.tabs.value.any { it.id == tabId && it.runtime === runtime } &&
+            runtime.state.value.eligibleInput == input && runtime.shareEndpoint(input) == endpoint
+
+    internal fun selected(): Boolean = group.selectedTabId.value == tabId && current()
+}
+
+private val TerminalConnectionState.eligibleInput: ShellInputTarget?
+    get() = inputTarget?.takeIf { connected && !busy && shellChoices == null && hostKeyPrompt == null }
 
 /**
  * Application-owned terminal runtimes. Compose screens attach and detach views;
@@ -87,6 +113,32 @@ internal class TerminalSessionRegistry private constructor(
 
     private val runtimes = MutableStateFlow<List<TerminalRuntime>>(emptyList())
     val connectedCount = runtimes.connectedCount { runtime -> runtime.state.map { it.connected } }
+
+    /** Observe eligibility only while the picker is open. Output frames never refresh the list. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val shareTargets: Flow<List<ShellShareTarget>> = runtimes.flatMapLatest { live ->
+        if (live.isEmpty()) flowOf(emptyList())
+        else combine(live.map(::shareTarget)) { it.filterNotNull() }
+    }
+
+    private fun shareTarget(runtime: TerminalRuntime): Flow<ShellShareTarget?> {
+        val (group, id) = findTab(runtime) ?: return flowOf(null)
+        val title = group.tabs.map { tabs -> tabs.firstOrNull { it.runtime === runtime }?.title }.distinctUntilChanged()
+        val input = runtime.state.map { it.eligibleInput }.distinctUntilChanged()
+        val available = runtime.uploads?.state?.map { it.idle } ?: flowOf(true)
+        return combine(input, title, available) { target, label, ready ->
+            if (target == null || label == null || !ready) null else runtime.shareEndpoint(target)?.let { endpoint ->
+                ShellShareTarget(group, id, label, endpoint, target, runtime)
+            }
+        }
+    }
+
+    fun activate(target: ShellShareTarget): Boolean {
+        if (groups[target.group.key] !== target.group || !target.current() ||
+            target.uploads?.availableForShare() == false) return false
+        target.group.selectTab(target.tabId)
+        return true
+    }
 
     fun getOrCreate(
         key: String,

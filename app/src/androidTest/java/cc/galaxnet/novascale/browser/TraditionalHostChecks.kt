@@ -35,9 +35,11 @@ internal object TraditionalHostChecks {
             check(repository.load(host) == config) { "Direct host settings did not round-trip" }
             val profiles = context.getSharedPreferences("encrypted_ssh_profiles", Context.MODE_PRIVATE)
             check(profiles.all.values.none { it.toString().contains(password) }) { "Password was stored in plaintext" }
-            val updatedConfig = config.copy(host = "other.invalid", transport = SshTransport.TAILNET)
+            val updatedConfig = config.copy(host = "other.invalid", transport = SshTransport.TAILNET,
+                tailnetProfileId = UUID.randomUUID().toString())
             val updated = repository.save(host, "Updated fixture", updatedConfig)
             check(updated.id == host.id && updated.name == "Updated fixture")
+            check(updated.tailnetProfileId == updatedConfig.tailnetProfileId && updated in repository.hosts.value)
             check(SshProfileStore(context).load(host.id) == updatedConfig) { "Edited transport was not persisted" }
             // Simulate process death after the Room commit but before the
             // SharedPreferences commit. The next read must finish the intent.

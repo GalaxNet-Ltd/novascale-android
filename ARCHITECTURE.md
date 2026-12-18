@@ -13,6 +13,13 @@ pass repeatedly through Kotlin or JNI. The Rust core uses `russh` and
 connections, and owns terminal state through the public C API adapter for
 `libghostty-vt` in `native/nova-ghostty-zig/`.
 
+For SFTP downloads to Android documents, Rust owns a duplicate of the
+destination descriptor. Kotlin holds the original until Rust reports that
+the write and flush succeeded. Detaching the original would notify the
+document provider too early, allowing Downloads to index an empty file.
+Failed or cancelled writes close with an error and request deletion of
+the partial document.
+
 Each SSH session offers three ML-KEM hybrids, both SNTRUP761/X25519 names,
 then Curve25519 and SHA-2 Diffie-Hellman in the same handshake. The
 [source record](third_party/russh/README.md) documents the SNTRUP prerelease
@@ -249,3 +256,28 @@ Zig, Gradle, and Android components. `third_party/` records upstream pins and
 adaptations, and `THIRD_PARTY_NOTICES.md` lists bundled licenses. Play
 submission records, service-account credentials, and upload signing material
 are maintained outside this public source repository.
+
+## Incoming files
+
+An exported activity validates a single Android SEND attachment and its
+temporary read grant. Only the receiving window owns the in-memory request.
+A configuration change can retain it. A process restart requires a fresh
+share. The sender cannot specify a destination, paste text or submit input.
+The app resolves targets from its own host stores and live controllers.
+An unstable ContentProviderClient allows reacquisition if the sender dies
+during query or open. Only opening can be retried, once, before reading.
+
+The SSH tab and Herdr views bind confirmation to a live input target.
+The active viewer rechecks the connection and pane or terminal before
+paste. Herdr discovery uses the same visit admission as opening a session
+inside the app. Core uploads use the selected machine's file protocol.
+SSH and TUI use an independent, host-key-verified SFTP transfer.
+
+Files stores directory favorites in Room with an encrypted payload bound
+to profile and host identity. Folder transfers stage the original asset in
+an unlinked private file before dispatch. They reserve 16 MiB of cache
+space and pass one descriptor to Rust. For a directory link the favorite
+binds both the browsed and resolved paths. The SFTP client writes to the
+resolved parent and checks the alias, parent and occupied names before
+writing and before rename.
+Remote servers control rename semantics and concurrent filesystem changes.

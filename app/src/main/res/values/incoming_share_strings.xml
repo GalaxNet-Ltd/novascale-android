@@ -1,0 +1,24 @@
+<resources>
+    <string name="share_title">Share to NovaScale</string>
+    <string name="share_herdr">Herdr</string>
+    <string name="share_folder">SFTP folder</string>
+    <string name="share_destination">Choose a destination</string>
+    <string name="share_shell_detail">Upload to a connected SSH tab, then paste the path.</string>
+    <string name="share_herdr_detail">Use an open session or find one on a host.</string>
+    <string name="share_folder_detail">Upload to a favorite or browse for a folder.</string>
+    <string name="share_sessions">Open sessions</string>
+    <string name="share_discover">Find a session on a host</string>
+    <string name="share_tui_detail">Choose a running TUI session.</string>
+    <string name="share_core_detail">Choose a terminal on this Core or a registered machine.</string>
+    <string name="share_favorites">Favorite folders</string>
+    <string name="share_star_hint">Tap the star in the SFTP browser to save a folder here.</string>
+    <string name="share_unstar">Remove %1$s from favorites</string>
+    <string name="share_hosts">Browse saved hosts</string>
+    <string name="share_no_hosts">No saved hosts available. Check your tailnet or save SSH settings for a host in NovaScale.</string>
+    <string name="share_no_shells">No connected tabs available. Connect to an SSH terminal in NovaScale, then share the file again.</string>
+    <string name="share_invalid">Share one readable file or image. If access expired, share it again from the original app.</string>
+    <string name="share_in_progress">Another share is open. Finish or cancel it before sharing again.</string>
+    <string name="share_stale">This destination is no longer available. Check the connection and choose again.</string>
+    <string name="share_upload">Upload</string>
+    <string name="share_waiting">The selected terminal is unavailable. Wait for it to reconnect or cancel and choose again.</string>
+</resources>

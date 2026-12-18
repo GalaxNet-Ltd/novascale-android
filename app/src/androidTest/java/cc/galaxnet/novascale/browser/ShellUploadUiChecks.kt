@@ -6,8 +6,10 @@ import android.app.Instrumentation
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.ui.Modifier
 import androidx.core.content.FileProvider
+import cc.galaxnet.novascale.NovaScaleApplication
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.core.TailnetBackend
 import cc.galaxnet.novascale.core.TailnetPeer
@@ -34,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 
 /** Isolated device only. The SSH fixture verifies the entire PTY transcript and each SFTP upload. */
 internal class ShellUploadUiChecks(
@@ -42,6 +46,60 @@ internal class ShellUploadUiChecks(
 ) {
     private val clipboard = checkNotNull(activity.getSystemService(ClipboardManager::class.java))
     private lateinit var runtime: TerminalRuntime
+
+    /** Use the application registry so a real, separately launched receiver can find the tab. */
+    fun runIncoming(config: RemoteConnectionConfig, fingerprint: String) = test.uiAutomation.withInteractiveWindows {
+        val app = activity.application as NovaScaleApplication
+        val registry = app.terminalSessions
+        val hosts = KnownHostStore(app)
+        val key = UUID.randomUUID().toString()
+        val peer = TailnetPeer(key, "Local fixture", "fixture.invalid", emptyList(), true, true)
+        val title = "Incoming share fixture"
+        fun launch(textOnly: Boolean) = onMain {
+            activity.startActivity(Intent().setClassName(test.context.packageName, ShareSourceActivity::class.java.name)
+                .putExtra("textOnly", textOnly))
+        }
+        // The reverse port is allocated for this run. Never replace any existing trust.
+        check(config.host == "127.0.0.1" && hosts.fingerprint(config) == null)
+        try {
+            hosts.trust(config, fingerprint)
+            onMain {
+                val group = registry.getOrCreate(key, key, peer, config)
+                check(group.renameTab(1, title))
+                runtime = group.tabs.value.single().runtime
+                group.ensureConnected()
+            }
+            frame("NOVA_SHARE_OPEN")
+            launch(textOnly = true)
+            val invalid = activity.getString(R.string.share_invalid)
+            await("reject text without a stream") { find { it.text?.toString() == invalid } }
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            await("return from unsupported share") { onMain { activity.hasWindowFocus() }.takeIf { it } }
+
+            launch(textOnly = false)
+            click(R.string.feature_terminal)
+            val ready = runBlocking(Dispatchers.Main.immediate) { registry.shareTargets.first().singleOrNull { it.group.key == key } }
+            check(ready != null) { "Missing connected share target after receiver launch" }
+            await("terminal list") { find { it.text?.contains(title) == true } }
+            click(title)
+            action(activity.getString(R.string.share_upload))
+            await("reviewed attachment name") { find { it.text?.contains("fixture data.bin") == true } }
+            send("R")
+            frame("NOVA_SHARE_REVIEWED")
+            click(R.string.share_upload)
+            action(activity.getString(R.string.herdr_upload_paste_path))
+            await("shared upload receipt") { find { it.text?.endsWith("/fixture data.bin") == true } }
+            send("F")
+            frame("NOVA_FILE_READY")
+            click(R.string.herdr_upload_paste_path)
+            frame("NOVA_SHARE_PASTED")
+            send("exit\r")
+            await("share shell exit") { registry.sessions.value.none { it.key == key }.takeIf { it } }
+        } finally {
+            onMain { registry.closeGroup(key) }
+            if (hosts.fingerprint(config) == fingerprint) hosts.forget(config)
+        }
+    }
 
     fun run(isolated: Context, backend: TailnetBackend, config: RemoteConnectionConfig) =
         test.uiAutomation.withInteractiveWindows {

@@ -46,6 +46,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cc.galaxnet.novascale.NovaScaleTopBar
 import cc.galaxnet.novascale.R
+import cc.galaxnet.novascale.sharing.IncomingShare
 import cc.galaxnet.novascale.remote.HostKeyConfirmationDialog
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.terminal.NovaTerminalView
@@ -74,15 +75,41 @@ internal fun HerdrScreen(
     theme: TerminalThemePalette,
     onDetach: () -> Unit,
     onClose: () -> Unit,
-    onEditSshSettings: () -> Unit = onClose,
+    onEditSshSettings: (() -> Unit)? = onClose,
     hostName: String = config.host,
     onKeyOrder: (List<String>) -> Unit = {},
     linkOptions: TerminalLinkOptions = TerminalLinkOptions(),
+    incoming: IncomingShare? = null,
+    browseSessions: Boolean = false,
+    retainedTarget: HerdrUploadTarget? = null,
 ) {
     val state by androidx.compose.runtime.key(controller) { controller.state.collectAsStateWithLifecycle() }
     if (state.stoppedByService) {
         LaunchedEffect(controller) { onDetach() }
         return
+    }
+    val reviewing = incoming?.pending == true
+    if (reviewing) DisposableEffect(controller, incoming) {
+        controller.reviewingShare = true
+        onDispose { controller.reviewingShare = false }
+    }
+    var choice by remember(controller, incoming) {
+        mutableStateOf(retainedTarget?.let { HerdrShareChoice(terminal = it.terminal, retained = it) })
+    }
+    val cancel = if (incoming != null && reviewing) incoming::cancel else onClose
+    // Host browsing must not present or meter an unrelated retained attachment.
+    if (reviewing && browseSessions && choice == null && state.sessionName != null) {
+        if (!controller.core) {
+            HerdrTuiShareBrowser(controller, config, hostName, cancel) { choice = it }
+            return
+        }
+        if (state.connected) {
+            HerdrCorePicker(controller, hostName, state.coreInventory, current = state.coreTarget,
+                onDismiss = cancel, busy = state.busy || state.recovering,
+                onShareSelection = { choice = HerdrShareChoice(terminal = it) },
+                allowanceContent = { HerdrAllowance(controller) })
+            return
+        }
     }
     val context = LocalContext.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -119,6 +146,7 @@ internal fun HerdrScreen(
     var selectedSession by rememberSaveable(controller) { mutableStateOf("default") }
     var coreSection by remember(controller, state.coreTarget) { mutableStateOf<CoreSection?>(null) }
     val upload by androidx.compose.runtime.key(controller) { controller.uploads.state.collectAsStateWithLifecycle() }
+    val showingUpload = upload.busy && controller.uploads.visibleTo(incoming)
     val find = remember(controller, sessionKey, state.connected, state.recovering) { TerminalFind() }
     val linkHandler = androidx.compose.runtime.key(controller, sessionKey,
         state.navigation.bootId, state.navigation.focusedPaneId, state.connected, state.recovering) {
@@ -154,19 +182,24 @@ internal fun HerdrScreen(
     val detach = {
         terminal?.releaseTerminalInput()
         keyboard?.hide()
-        onDetach()
+        if (reviewing) cancel() else onDetach()
     }
-    val leave = { if (state.sessionName != null) detach() else onClose() }
+    val leave = { if (state.sessionName != null) detach() else cancel() }
     BackHandler {
-        if (imeVisible) { terminal?.releaseTerminalInput(); keyboard?.hide() }
+        if (incoming != null && showingUpload) controller.uploads.cancel()
+        else if (imeVisible) { terminal?.releaseTerminalInput(); keyboard?.hide() }
         else leave()
     }
 
     LaunchedEffect(controller) { controller.connectIfNeeded(config) }
     LaunchedEffect(controller, theme) { controller.applyTheme(theme.toNativeTheme()) }
     LaunchedEffect(controller, settings.herdrImproveTextContrast) { controller.setImproveTextContrast(settings.herdrImproveTextContrast) }
-    LaunchedEffect(terminal, windowFocused, state.connected, state.recovering, state.snapshotTarget != null) {
+    // Opening the IME invalidates the displayed input frame during a resize. Defer it
+    // until the incoming upload and its optional paste have both finished.
+    val deferFocus = incoming != null && (reviewing || !upload.idle)
+    LaunchedEffect(terminal, windowFocused, state.connected, state.recovering, state.snapshotTarget != null, deferFocus) {
         val view = terminal ?: return@LaunchedEffect
+        if (deferFocus || (incoming != null && !controller.uploads.state.value.idle)) return@LaunchedEffect
         if (!find.active && windowFocused && state.connected && !state.recovering && state.snapshotTarget != null && initialInputView !== view) {
             // Like iOS's first-responder request, activate once per presentation.
             // Later IME dismissals and foreground returns must not reopen it.
@@ -220,12 +253,22 @@ internal fun HerdrScreen(
             dismissButton = { TextButton(onClick = { controller.dismissActionError(); controller.reconnect(config) }) { Text(stringResource(R.string.herdr_reconnect)) } })
     }
 
-    TerminalUploadReceipt(
+    if (incoming != null) {
+        DisposableEffect(controller, incoming) {
+            onDispose { controller.uploads.cancelOwned(incoming) }
+        }
+        if (reviewing && state.connected && !state.busy && state.snapshot != null) {
+            HerdrShareReview(incoming, choice, controller, config, hostName, state, displayedTarget)
+        }
+    }
+    fun canPaste(displayed: HerdrInputTarget?) = controller.canPasteUpload(upload, displayed) &&
+        (incoming == null || controller.uploads.targetFor(upload)?.let { controller.shareCurrent(it, config) } == true)
+    if (!reviewing && controller.uploads.visibleTo(incoming)) TerminalUploadReceipt(
         upload = upload,
-        canPaste = terminal != null && controller.canPasteUpload(upload, displayedTarget),
+        canPaste = terminal != null && canPaste(displayedTarget),
         onPaste = { text ->
             val displayed = displayedTarget
-            controller.canPasteUpload(upload, displayed) &&
+            canPaste(displayed) &&
                 terminal?.pasteText(text) { bytes -> controller.send(bytes, displayed) } == true
         },
         onDismiss = controller.uploads::dismiss,
@@ -243,26 +286,18 @@ internal fun HerdrScreen(
                         Text(state.status.asString(), style = MaterialTheme.typography.bodyMedium)
                         if (state.busy) CircularProgressIndicator()
                         else if (missingKey) {
-                            NovaPrimaryButton(onClick = onEditSshSettings) { Text(stringResource(R.string.feature_ssh_settings)) }
+                            if (onEditSshSettings != null) NovaPrimaryButton(onClick = onEditSshSettings) { Text(stringResource(R.string.feature_ssh_settings)) }
                         } else if (state.hostKeyPrompt == null) {
                             NovaPrimaryButton(onClick = { controller.reconnect(config) }) { Text(stringResource(R.string.herdr_reconnect)) }
                             TextButton(onClick = { controller.discover(config) }) { Text(stringResource(R.string.herdr_choose_another)) }
                         }
-                        TextButton(onClick = onClose) { Text(stringResource(R.string.action_cancel)) }
+                        TextButton(onClick = cancel) { Text(stringResource(R.string.action_cancel)) }
                     }
                 }
             }
         }
         if (!missingKey && state.sessionName == null) {
-            val allowanceContent: @Composable () -> Unit = {
-                controller.usageState?.let { usage ->
-                    val allowance by usage.collectAsStateWithLifecycle()
-                    val pro by (context.applicationContext as cc.galaxnet.novascale.NovaScaleApplication).billing.manager.state.collectAsStateWithLifecycle()
-                    if (!pro.hasPro && allowance.loaded && !allowance.storageError) {
-                        HerdrVisitSummary(allowance.remaining, allowance.reserved, allowance.day)
-                    }
-                }
-            }
+            val allowanceContent: @Composable () -> Unit = { HerdrAllowance(controller) }
             val pickerError = when ((state.status as? UiText.Resource)?.id) {
                 R.string.herdr_core_target_missing, R.string.pro_storage_error, R.string.pro_herdr_limit -> true
                 else -> false
@@ -271,13 +306,21 @@ internal fun HerdrScreen(
             if (controller.core) {
                 HerdrCorePicker(controller, hostName, state.coreInventory.takeIf { state.choosingSession },
                     onRefresh = { controller.discover(config) },
-                    onExecutable = { controller.discover(config, it) }, onDismiss = onClose,
+                    onExecutable = { controller.discover(config, it) }, onDismiss = cancel,
+                    onShareSelection = if (reviewing) ({ choice = HerdrShareChoice(terminal = it) }) else null,
                     busy = state.busy, status = status, allowanceContent = allowanceContent)
             } else {
                 HerdrSessionPicker(hostName, state.sessions, controller.executable,
-                    selected = selectedSession, onSelect = { selectedSession = it }, onConnect = controller::selectSession,
+                    selected = selectedSession, onSelect = { selectedSession = it }, existingOnly = reviewing,
+                    onConnect = { name ->
+                        if (!reviewing) controller.selectSession(name)
+                        else if (controller.state.value.sessions.any { it.name == name && it.running }) {
+                            choice = HerdrShareChoice(sessionName = name)
+                            controller.selectSession(name, existingOnly = true)
+                        }
+                    },
                     onRefresh = { controller.discover(config) }, onExecutable = { controller.discover(config, it) },
-                    onDismiss = onClose, ready = state.choosingSession, busy = state.busy,
+                    onDismiss = cancel, ready = state.choosingSession, busy = state.busy,
                     status = status, allowanceContent = allowanceContent)
             }
         }
@@ -300,13 +343,13 @@ internal fun HerdrScreen(
         }
         Surface(Modifier.fillMaxSize(), color = chrome.background, contentColor = chrome.foreground) {
             Column(if (panel.active) Modifier.fillMaxSize() else Modifier.fillMaxSize().imePadding()) {
-                val canUpload = documentTicket == null && controller.uploadTarget() != null
+                val canUpload = !reviewing && documentTicket == null && controller.uploads.availableForShare() && controller.uploadTarget() != null
                 if (find.active) {
                     TerminalFindBar(find, chrome, state.snapshotTarget?.sessionId, state.snapshotTarget?.epoch,
                         state.snapshot?.frameRevision ?: 0L, screenOnly = !controller.core, onClose = { find.close(terminal) })
                 } else if (controller.core) {
                     HerdrCoreBar(hostName, state.sessionName.orEmpty(), state.recovering, chrome, onDetach = detach,
-                        busy = state.busy, uploading = upload.busy, canUpload = canUpload,
+                        busy = state.busy, uploading = showingUpload, canUpload = canUpload,
                         onBrowse = { coreSection = it }, attention = state.coreInventory?.inbox?.any { it.status?.priority == 0 } == true,
                         onUpload = pickUploadFile, onUploadClipboardImage = uploadClipboardImage,
                         onCancelUpload = controller.uploads::cancel,
@@ -318,7 +361,7 @@ internal fun HerdrScreen(
                     state.navigation, state.recovering || state.actionPending != null, hostName,
                     state.sessionName ?: stringResource(R.string.herdr_default_session), chrome,
                     connectionStatus = if (state.recovering) stringResource(R.string.herdr_restoring) else null,
-                    uploading = upload.busy, canUpload = canUpload,
+                    uploading = showingUpload, canUpload = canUpload,
                     onUpload = pickUploadFile, onUploadClipboardImage = uploadClipboardImage,
                     onCancelUpload = controller.uploads::cancel,
                     onAction = { action, boot ->

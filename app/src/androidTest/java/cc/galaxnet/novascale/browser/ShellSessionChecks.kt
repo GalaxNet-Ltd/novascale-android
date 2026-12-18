@@ -263,6 +263,7 @@ internal object ShellSessionChecks {
                 username = "paste", shellOptions = ShellOptions(herdr = true, herdrPath = "/fixture/herdr"),
             ))
             uploads.run(isolated, backend, config.copy(username = "paste-tmux"))
+            uploads.runIncoming(config.copy(username = "share", shellOptions = ShellOptions()), fingerprint)
         } finally {
             context.deleteSharedPreferences(prefs)
         }

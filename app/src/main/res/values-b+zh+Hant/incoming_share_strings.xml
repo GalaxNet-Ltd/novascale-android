@@ -1,0 +1,24 @@
+<resources>
+    <string name="share_title">分享到 NovaScale</string>
+    <string name="share_herdr">Herdr</string>
+    <string name="share_folder">SFTP 檔案夾</string>
+    <string name="share_destination">選擇目的地</string>
+    <string name="share_shell_detail">上傳至已連線的 SSH 分頁，然後貼上路徑。</string>
+    <string name="share_herdr_detail">使用已開啟的工作階段，或在主機上尋找。</string>
+    <string name="share_folder_detail">上傳至喜好的檔案夾或瀏覽其他檔案夾。</string>
+    <string name="share_sessions">已開啟的工作階段</string>
+    <string name="share_discover">在主機上尋找工作階段</string>
+    <string name="share_tui_detail">選擇執行中的 TUI 工作階段。</string>
+    <string name="share_core_detail">選擇此 Core 或已註冊裝置上的終端機。</string>
+    <string name="share_favorites">喜好的檔案夾</string>
+    <string name="share_star_hint">在 SFTP 瀏覽器中點選星號，即可在此儲存喜好的檔案夾。</string>
+    <string name="share_unstar">從喜好項目移除 %1$s</string>
+    <string name="share_hosts">瀏覽已儲存的主機</string>
+    <string name="share_no_hosts">沒有可用的已儲存主機。請檢查 Tailnet 或在 NovaScale 中儲存主機的 SSH 設定。</string>
+    <string name="share_no_shells">沒有可用的已連線分頁。請在 NovaScale 中連線至 SSH 終端機，然後重新分享檔案。</string>
+    <string name="share_invalid">請分享一個可讀取的檔案或影像。如果存取權限已過期，請從原 App 重新分享。</string>
+    <string name="share_in_progress">已有分享作業。請先完成或取消，再重新分享。</string>
+    <string name="share_stale">此目的地已無法使用。請檢查連線並重新選擇。</string>
+    <string name="share_upload">上傳</string>
+    <string name="share_waiting">所選終端機暫時無法使用。請等候重新連線，或取消後重新選擇。</string>
+</resources>

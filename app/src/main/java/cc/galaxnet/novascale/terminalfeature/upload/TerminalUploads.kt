@@ -6,14 +6,19 @@
 package cc.galaxnet.novascale.terminalfeature.upload
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.provider.OpenableColumns
 import cc.galaxnet.novascale.R
 import cc.galaxnet.novascale.core.TailnetBackend
 import cc.galaxnet.novascale.nativecore.NativeSession
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
+import cc.galaxnet.novascale.sharing.IncomingShare
+import cc.galaxnet.novascale.sharing.readShareAsset
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -42,7 +47,9 @@ internal data class TerminalUploadState(
     val busy: Boolean = false,
     val path: String? = null,
     val error: Int? = null,
-)
+) {
+    val idle: Boolean get() = !busy && path == null && error == null
+}
 
 internal fun validUploadPath(path: String): Boolean =
     path.startsWith('/') && path.toByteArray().size in 2..4095 &&
@@ -113,6 +120,23 @@ internal class TerminalUploads<T : Any>(
     private var serial = 0L
     private var pending: Transfer? = null
     private var picker: Pair<String, T>? = null
+    private var shareOwner: IncomingShare? = null
+
+    /** A launcher or second document window may also be displaying this same runtime. */
+    fun visibleTo(owner: IncomingShare?): Boolean = shareOwner == null || shareOwner === owner
+    fun availableForShare(): Boolean = pending == null && picker == null && mutable.value.idle
+
+    fun cancelOwned(owner: IncomingShare) {
+        if (shareOwner !== owner) return
+        cancel()
+        dismiss()
+    }
+
+    /** Share original bytes under the exact leaf name the user reviewed, even for images. */
+    fun shared(target: T?, share: IncomingShare, stillSelected: () -> Boolean) {
+        if (!availableForShare() || !share.consume()) return
+        upload(target, share.uri, Source.Document, share.name, share, stillSelected)
+    }
 
     /** Only the random handle enters saved Activity state. Process death invalidates a selection. */
     fun beginPicker(target: T): String {
@@ -128,7 +152,7 @@ internal class TerminalUploads<T : Any>(
     }
 
     fun clipboardImage(target: T?, uri: Uri?) {
-        if (pending != null) return
+        if (pending != null || shareOwner != null) return
         if (uri?.scheme != "content") {
             mutable.value = TerminalUploadState(error = R.string.herdr_upload_clipboard_invalid)
             return
@@ -137,7 +161,7 @@ internal class TerminalUploads<T : Any>(
     }
 
     fun clipboardAttachment(target: T?, uri: Uri?, image: Boolean) {
-        if (pending != null) return
+        if (pending != null || shareOwner != null) return
         if (uri?.scheme != "content" || uri.authority.isNullOrEmpty()) {
             mutable.value = TerminalUploadState(error = R.string.terminal_clipboard_unsupported)
             return
@@ -145,10 +169,12 @@ internal class TerminalUploads<T : Any>(
         upload(target, uri, if (image) Source.ClipboardImage else Source.ClipboardFile)
     }
 
-    private fun upload(target: T?, uri: Uri, kind: Source) {
-        if (pending != null) return
+    private fun upload(target: T?, uri: Uri, kind: Source, reviewedName: String? = null,
+                       owner: IncomingShare? = null, stillSelected: () -> Boolean = { true }) {
+        if (pending != null || shareOwner != null) return
+        shareOwner = owner
         val route = target?.let(resolve)
-        if (target == null || route == null || uri.scheme != "content") {
+        if (target == null || route == null || uri.scheme != "content" || !stillSelected()) {
             mutable.value = TerminalUploadState(error = R.string.herdr_core_upload_stale)
             return
         }
@@ -161,14 +187,11 @@ internal class TerminalUploads<T : Any>(
         val timer = scope.launch {
             // An SSH upload establishes a separate SFTP connection and permits two minutes for the write.
             delay(if (route is TerminalUploadRoute.Sftp) 180_000L else 60_000L)
-            if (pending === transfer) {
-                this@TerminalUploads.cancel()
-                mutable.value = failure(transfer)
-            }
+            if (pending === transfer) stop(transfer, timedOut = true)
         }
         transfer.job = scope.launch {
             try {
-                val receipt = stageAndSend(transfer, uri, target)
+                val receipt = stageAndSend(transfer, uri, target, reviewedName, stillSelected)
                 if (pending === transfer) {
                     confirmedTarget = target.takeIf { receipt.path != null }
                     mutable.value = receipt
@@ -195,14 +218,21 @@ internal class TerminalUploads<T : Any>(
 
     private fun failure(transfer: Transfer) = TerminalUploadState(error = when {
         transfer.sent -> R.string.herdr_core_upload_unknown
+        !transfer.staged && shareOwner != null -> R.string.sftp_read_selected_failed
         !transfer.staged && transfer.kind != Source.Document -> R.string.terminal_clipboard_unsupported
         transfer.staged && transfer.route is TerminalUploadRoute.Sftp -> R.string.herdr_upload_tui_failed
         else -> R.string.herdr_core_upload_failed
     })
 
-    private suspend fun stageAndSend(transfer: Transfer, uri: Uri, target: T): TerminalUploadState =
+    private suspend fun stageAndSend(transfer: Transfer, uri: Uri, target: T, reviewedName: String?,
+                                     stillSelected: () -> Boolean): TerminalUploadState =
         withContext(Dispatchers.IO) {
             val resolver = app.contentResolver
+            if (reviewedName != null) {
+                require(!uri.authority.isNullOrBlank() && app.checkUriPermission(
+                    uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                ) == PackageManager.PERMISSION_GRANTED)
+            }
             if (transfer.kind == Source.ClipboardFile) {
                 // Files may advertise only text/uri-list. Query the provider on the IO worker.
                 val mime = resolver.getType(uri)
@@ -211,7 +241,7 @@ internal class TerminalUploads<T : Any>(
                 ensureActive()
             }
             // Clipboard providers frequently omit the document columns. Decode the stream itself.
-            val name = if (transfer.image) "clipboard-${java.util.UUID.randomUUID()}.png"
+            val name = reviewedName ?: if (transfer.image) "clipboard-${java.util.UUID.randomUUID()}.png"
             else resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
                 null, null, null, transfer.signal)?.use { cursor ->
                 check(cursor.moveToFirst())
@@ -226,7 +256,7 @@ internal class TerminalUploads<T : Any>(
                     val size = file.outputStream().use { destination ->
                         // Unlink before copying any bytes. A crash must leave no readable staging file.
                         check(file.delete())
-                        checkNotNull(resolver.openAssetFileDescriptor(uri, "r", transfer.signal)).use { asset ->
+                        val copy: (android.content.res.AssetFileDescriptor) -> Long = { asset ->
                             asset.createInputStream().use { source ->
                                 transfer.source.set(source)
                                 try {
@@ -234,15 +264,26 @@ internal class TerminalUploads<T : Any>(
                                         prepareClipboardImage(source, destination, {
                                             destination.channel.truncate(0L)
                                         }) { ensureActive() }
-                                    } else stageTerminalFile(source, destination, transfer.limit) { ensureActive() }
+                                    } else {
+                                        val count = stageTerminalFile(source, destination, transfer.limit) { ensureActive() }
+                                        if (reviewedName != null) {
+                                            // Never turn an interrupted provider stream into a successful partial upload.
+                                            check(asset.declaredLength < 0 || asset.declaredLength == count)
+                                            if (asset.parcelFileDescriptor.canDetectErrors()) asset.parcelFileDescriptor.checkError()
+                                        }
+                                        count
+                                    }
                                 }
                                 finally { transfer.source.set(null) }
                             }
                         }
+                        if (reviewedName != null) resolver.readShareAsset(uri, transfer.signal, copy)
+                        else checkNotNull(resolver.openAssetFileDescriptor(uri, "r", transfer.signal)).use(copy)
                     }
                     transfer.staged = true
                     fun validate() {
-                        if (pending !== transfer || resolve(target)?.session !== transfer.route.session) throw StaleUpload()
+                        if (pending !== transfer || !stillSelected() ||
+                            resolve(target)?.session !== transfer.route.session) throw StaleUpload()
                     }
                     withContext(Dispatchers.Main.immediate) { validate() }
                     val route = transfer.route
@@ -294,21 +335,31 @@ internal class TerminalUploads<T : Any>(
     }
 
     fun cancel() {
-        val transfer = pending ?: return
+        pending?.let { stop(it, timedOut = false) }
+    }
+
+    private fun stop(transfer: Transfer, timedOut: Boolean) {
         pending = null
         abort(transfer)
         transfer.job?.cancel()
-        mutable.value = if (transfer.sent) failure(transfer) else TerminalUploadState()
+        mutable.value = if (timedOut || transfer.sent) failure(transfer) else TerminalUploadState()
+        if (mutable.value.idle) releaseShare()
     }
 
     fun disconnected() {
         picker = null
-        if (pending != null) cancel() else dismiss()
+        if (pending != null) cancel() else if (shareOwner == null) dismiss()
+    }
+
+    private fun releaseShare() {
+        shareOwner?.receiptDismissed()
+        shareOwner = null
     }
 
     fun dismiss() {
         if (pending == null) {
             confirmedTarget = null
+            releaseShare()
             mutable.value = TerminalUploadState()
         }
     }

@@ -959,6 +959,7 @@ internal fun NovaScaleApp(
                     onEditSshSettings = { navigation.open(SshEditor.Traditional(current.host)) },
                 ) }
                 is AppDestination.TraditionalFiles -> TraditionalConfigContent(current.host, traditionalHosts) { config -> SftpScreen(
+                    hostId = current.host.id,
                     tailnet = tailnetBackend,
                     tailnetState = tailnetState,
                     initialConfig = config,
@@ -1043,6 +1044,7 @@ internal fun NovaScaleApp(
                     onEditSshSettings = { navigation.open(SshEditor.Tailnet(current.peer)) },
                 ) }
                 is AppDestination.Files -> key(sshRevision) { SftpScreen(
+                    hostId = current.peer.stableNodeId,
                     tailnet = tailnetBackend,
                     tailnetState = tailnetState,
                     initialConfig = savedConfiguration(current.peer, currentTailnetProfile),
@@ -2480,12 +2482,12 @@ private fun TailnetPeer.hostId(): String = stableNodeId.ifBlank {
     dnsName ?: addresses.firstOrNull() ?: displayName
 }
 
-private fun TraditionalHost.asPeer(config: RemoteConnectionConfig): TailnetPeer = TailnetPeer(
+internal fun TraditionalHost.asPeer(config: RemoteConnectionConfig): TailnetPeer = TailnetPeer(
     stableNodeId = id, displayName = name, dnsName = config.host.trim(), addresses = emptyList(),
     online = true, sshAvailable = true,
 )
 
-private fun TailnetPeer.sshHost(): String =
+internal fun TailnetPeer.sshHost(): String =
     dnsName?.trimEnd('.') ?: addresses.firstOrNull().orEmpty()
 
 @Composable

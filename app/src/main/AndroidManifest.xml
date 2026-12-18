@@ -56,6 +56,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- External file grants are consumed only by this foreground activity. -->
+        <activity
+            android:name=".sharing.IncomingShareActivity"
+            android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.NovaScale.Launch"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
         <!-- Document windows need standard launch mode; the launcher reuses its own screen. -->
         <activity
             android:name=".TerminalWindowActivity"

@@ -143,12 +143,14 @@ pub async fn run_sftp(
                     path,
                     local_fd,
                     total_bytes,
+                    reviewed_directory,
                 } => {
+                    let mut destination = UploadDestination::new(&path, &request_id, reviewed_directory);
                     let transfer = upload_from_fd(
                         &sftp,
                         &events,
                         &request_id,
-                        &path,
+                        &mut destination,
                         local_fd.into_owned(),
                         total_bytes,
                     );
@@ -157,9 +159,7 @@ pub async fn run_sftp(
                             emit_payload(&events, "sftp_upload", &request_id, &response);
                         }
                         TransferWait::Canceled => {
-                            let _ = sftp
-                                .remove_file(temporary_sibling(&path, &request_id, "upload"))
-                                .await;
+                            destination.cleanup(&sftp).await;
                             emit_payload(
                                 &events,
                                 "sftp_upload",
@@ -168,9 +168,7 @@ pub async fn run_sftp(
                             );
                         }
                         TransferWait::Close => {
-                            let _ = sftp
-                                .remove_file(temporary_sibling(&path, &request_id, "upload"))
-                                .await;
+                            destination.cleanup(&sftp).await;
                             break;
                         }
                     }
@@ -251,7 +249,9 @@ where
 // trip per link in directories such as /usr/bin. Keep each link's own path/kind
 // for rename/delete and use target metadata only for browsing and file actions.
 async fn list_directory(sftp: &Arc<SftpSession>, path: &str) -> Value {
-    let entries = match sftp.read_dir(path).await {
+    // Resolve alongside the listing. A server without REALPATH remains browsable.
+    let (entries, canonical) = tokio::join!(sftp.read_dir(path), sftp.canonicalize(path));
+    let entries = match entries {
         Ok(entries) => entries,
         Err(_) => return json!({"error": "Unable to list the remote directory"}),
     };
@@ -280,7 +280,7 @@ async fn list_directory(sftp: &Arc<SftpSession>, path: &str) -> Value {
     while !pending.is_empty() {
         apply_link_metadata(&mut rows, pending.join_next().await);
     }
-    json!({"path": path, "entries": rows})
+    json!({"path": path, "entries": rows, "canonicalPath": canonical.as_deref().ok().and_then(directory_path)})
 }
 
 fn apply_link_metadata(
@@ -392,21 +392,117 @@ async fn write_atomic(sftp: &SftpSession, path: &str, request_id: &str, data: &[
     }
 }
 
+// Some SFTP servers represent the root as "/." or return a trailing slash.
+// Only discard harmless suffixes. Never reduce "a/.." across a possible link.
+fn directory_path(path: &str) -> Option<&str> {
+    if !path.starts_with('/') || path.starts_with("//") {
+        return None;
+    }
+    let mut path = path.trim_end_matches('/');
+    while let Some(parent) = path.strip_suffix("/.") {
+        path = parent.trim_end_matches('/');
+    }
+    if path.is_empty() {
+        return Some("/");
+    }
+    path[1..]
+        .split('/')
+        .all(|part| !matches!(part, "" | "." | ".."))
+        .then_some(path)
+}
+
+// For shares, path points to the resolved directory. reviewed_directory is
+// the spelling the user navigated to, which can include symbolic links.
+struct UploadDestination<'a> {
+    path: &'a str,
+    temporary: String,
+    reviewed_directory: Option<String>,
+    created: bool,
+}
+
+impl<'a> UploadDestination<'a> {
+    fn new(path: &'a str, request_id: &str, reviewed_directory: Option<String>) -> Self {
+        // Do not append a suffix to an already maximum-length filename.
+        let (parent, _) = path.rsplit_once('/').unwrap_or(("", path));
+        let token: String = request_id
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .take(40)
+            .collect();
+        Self {
+            path,
+            temporary: format!("{parent}/.novascale-upload-{token}"),
+            reviewed_directory,
+            created: false,
+        }
+    }
+
+    async fn valid(&self, sftp: &SftpSession, check_alias: bool) -> bool {
+        let Some(reviewed) = self.reviewed_directory.as_deref() else {
+            return true;
+        };
+        let Some((parent, leaf)) = self.path.rsplit_once('/') else {
+            return false;
+        };
+        if !self.path.starts_with('/') || matches!(leaf, "" | "." | "..") {
+            return false;
+        }
+        let parent = if parent.is_empty() { "/" } else { parent };
+        if directory_path(parent) != Some(parent) || directory_path(reviewed) != Some(reviewed) {
+            return false;
+        }
+        let (canonical, metadata, same_target) = tokio::join!(
+            sftp.canonicalize(parent),
+            sftp.symlink_metadata(parent),
+            async {
+                !check_alias
+                    || parent == reviewed
+                    || sftp
+                        .canonicalize(reviewed)
+                        .await
+                        .as_deref()
+                        .ok()
+                        .and_then(directory_path)
+                        == Some(parent)
+            }
+        );
+        same_target
+            && canonical.as_deref().ok().and_then(directory_path) == Some(parent)
+            && metadata.is_ok_and(|value| value.file_type().is_dir())
+    }
+
+    async fn cleanup(&self, sftp: &SftpSession) {
+        if self.created && self.valid(sftp, false).await {
+            let _ = sftp.remove_file(self.temporary.clone()).await;
+        }
+    }
+}
+
 async fn upload_from_fd(
     sftp: &SftpSession,
     events: &EventSender,
     request_id: &str,
-    path: &str,
+    destination: &mut UploadDestination<'_>,
     local_fd: OwnedFd,
     total_bytes: Option<u64>,
 ) -> Value {
     let mut local = tokio::fs::File::from_std(std::fs::File::from(local_fd));
-    let temporary_path = temporary_sibling(path, request_id, "upload");
+    let path = destination.path;
+    if !destination.valid(sftp, true).await {
+        return json!({"error": "Remote directory changed"});
+    }
     if path_occupied(sftp, path).await {
         return json!({"error": "A remote item with this name already exists"});
     }
     let result = async {
-        let mut remote = sftp.create(temporary_path.clone()).await.map_err(|_| ())?;
+        let mut remote = sftp
+            .open_with_flags(
+                destination.temporary.clone(),
+                OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::EXCLUDE,
+            )
+            .await
+            .map_err(|_| ())?;
+        destination.created = true;
         let copied = copy_with_progress(
             &mut local,
             &mut remote,
@@ -418,7 +514,13 @@ async fn upload_from_fd(
         .await
         .map_err(|_| ())?;
         remote.shutdown().await.map_err(|_| ())?;
-        sftp.rename(temporary_path.clone(), path.to_owned())
+        if !destination.valid(sftp, true).await
+            || (destination.reviewed_directory.is_some() && total_bytes != Some(copied))
+            || path_occupied(sftp, path).await
+        {
+            return Err(());
+        }
+        sftp.rename(destination.temporary.clone(), path.to_owned())
             .await
             .map_err(|_| ())?;
         Ok::<u64, ()>(copied)
@@ -427,7 +529,7 @@ async fn upload_from_fd(
     match result {
         Ok(bytes) => json!({"path": path, "bytes": bytes, "complete": true}),
         Err(()) => {
-            let _ = sftp.remove_file(temporary_path).await;
+            destination.cleanup(sftp).await;
             json!({"error": "Unable to upload the selected file"})
         }
     }
@@ -539,5 +641,30 @@ fn file_type_name(file_type: FileType) -> &'static str {
         FileType::File => "file",
         FileType::Symlink => "symlink",
         FileType::Other => "other",
+    }
+}
+
+#[cfg(test)]
+mod directory_tests {
+    use super::directory_path;
+
+    #[test]
+    fn resolved_directory_paths_keep_link_boundaries() {
+        for root in ["/", "/.", "/./"] {
+            assert_eq!(directory_path(root), Some("/"));
+        }
+        assert_eq!(directory_path("/real/."), Some("/real"));
+        assert_eq!(directory_path("/real/"), Some("/real"));
+        for invalid in [
+            "",
+            ".",
+            "//host",
+            "relative",
+            "/link/../dst",
+            "/a//b",
+            "/a/./b",
+        ] {
+            assert_eq!(directory_path(invalid), None);
+        }
     }
 }

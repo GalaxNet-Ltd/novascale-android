@@ -53,9 +53,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class HerdrRemoteSession(val name: String, val running: Boolean, val isDefault: Boolean)
 
-internal fun herdrSessionOptions(sessions: List<HerdrRemoteSession>, selected: String): List<HerdrRemoteSession> =
+internal fun herdrSessionOptions(sessions: List<HerdrRemoteSession>, selected: String, existingOnly: Boolean = false): List<HerdrRemoteSession> =
     (sessions + HerdrRemoteSession("default", false, true) + HerdrRemoteSession(selected, false, selected == "default"))
-        .filter { isValidHerdrSessionName(it.name) }.distinctBy { it.name }
+        .filter { isValidHerdrSessionName(it.name) && (!existingOnly || it.running) }.distinctBy { it.name }
         .sortedWith(compareByDescending<HerdrRemoteSession> { it.name == "default" }.thenByDescending { it.running }.thenBy { it.name })
 
 internal fun isValidHerdrExecutable(value: String): Boolean =
@@ -98,7 +98,7 @@ internal class HerdrInputDispatcher(
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val deliverResize: suspend (HerdrResize) -> Boolean = { true },
     private val deliverTheme: suspend (NativeTerminalTheme) -> Boolean = { true },
-    private val deliverAttach: suspend (String) -> Boolean = { true },
+    private val deliverAttach: suspend (String, Boolean) -> Boolean = { _, _ -> true },
     private val deliverAction: suspend (HerdrActionRequest) -> Boolean = { true },
     private val deliverResume: suspend () -> Boolean = { true },
     private val deliverDisplay: suspend (HerdrDisplaySettings) -> Boolean = { true },
@@ -108,7 +108,7 @@ internal class HerdrInputDispatcher(
 ) {
     private sealed interface Command {
         data class Input(val bytes: ByteArray, val target: HerdrInputTarget) : Command
-        data class Attach(val name: String) : Command
+        data class Attach(val name: String, val existingOnly: Boolean) : Command
         data class Core(val selection: HerdrCoreSelection) : Command
         data class Scroll(val rows: Int, val target: HerdrInputTarget) : Command
         data class Resize(val size: HerdrResize) : Command
@@ -139,7 +139,7 @@ internal class HerdrInputDispatcher(
                 }
                 val accepted = when (command) {
                     is Command.Input -> deliver(command.bytes, command.target)
-                    is Command.Attach -> deliverAttach(command.name)
+                    is Command.Attach -> deliverAttach(command.name, command.existingOnly)
                     is Command.Core -> deliverCore(command.selection)
                     is Command.Scroll -> command.rows == 0 || deliverScroll(command.rows, command.target)
                     is Command.Resize -> deliverResize(command.size)
@@ -174,7 +174,7 @@ internal class HerdrInputDispatcher(
         return false
     }
 
-    fun offerAttach(name: String): Boolean = enqueue(Command.Attach(name))
+    fun offerAttach(name: String, existingOnly: Boolean): Boolean = enqueue(Command.Attach(name, existingOnly))
     fun offerCore(selection: HerdrCoreSelection): Boolean = enqueue(Command.Core(selection))
     /** A fast fling must never overflow the keyboard queue or close a healthy session. */
     fun offerScroll(rows: Int, target: HerdrInputTarget): Boolean = synchronized(scrolls) {
@@ -371,6 +371,17 @@ internal class HerdrController(
         val navigation = current.navigation
         if (!navigation.ready || navigation.bootId.isBlank() || connectionFingerprint == null) return null
         return HerdrUploadTarget(null, frame, navigation.bootId, navigation.focusedPaneId)
+    }
+
+    /** Called both at confirmation and immediately before descriptor handoff. */
+    fun shareCurrent(target: HerdrUploadTarget, saved: RemoteConnectionConfig): Boolean {
+        val active = config ?: return false
+        val key = connectionFingerprint ?: return false
+        val current = state.value
+        return active.sameCoreDestination(saved) && knownHosts.fingerprint(active) == key &&
+            !current.recovering && current.snapshotTarget != null && uploadRoute(target) != null &&
+            if (core) current.snapshotTarget == target.frame
+            else current.navigation.ready && target.paneId.isNotBlank()
     }
 
     fun pinCore(inventory: HerdrCoreInventory, address: String, enabled: Boolean) {
@@ -607,7 +618,22 @@ internal class HerdrController(
         startConnection(config, executable, if (core && coreTarget == null) null else sessionName)
     }
 
-    private fun startConnection(config: RemoteConnectionConfig, executable: String, sessionName: String?, preservePresentation: Boolean = false) {
+    /** Discovery cannot displace a retained TUI until the user confirms switching sessions. */
+    fun tuiSessionBrowser() = HerdrController(app, tailnet, scope)
+
+    // A return probe or explicit retry may reconnect while the share review is visible.
+    var reviewingShare = false
+
+    fun switchToRunningSession(saved: RemoteConnectionConfig, executable: String, name: String) {
+        if (core || state.value.stoppedByService || !isValidHerdrSessionName(name)) return
+        cancelRecovery()
+        // Discover again on the new authenticated connection. A vanished session must
+        // not fall through to the ordinary TUI path that can start a new session.
+        startConnection(saved, executable, name, existingOnly = true)
+    }
+
+    private fun startConnection(config: RemoteConnectionConfig, executable: String, sessionName: String?,
+                                preservePresentation: Boolean = false, existingOnly: Boolean = reviewingShare) {
         config.validate()?.let { mutableState.value = HerdrState(status = it); return }
         require(core || sessionName == null || isValidHerdrSessionName(sessionName))
         require(isValidHerdrExecutable(executable))
@@ -649,7 +675,7 @@ internal class HerdrController(
                     val request = base.withTerminal(columns, rows, theme)
                     if (core) NativeSession.prepareHerdrCore(request, executable)
                     else NativeSession.prepareHerdr(request, executable, sessionName,
-                        improveTextContrast = improveTextContrast, focused = presented)
+                        improveTextContrast = improveTextContrast, focused = presented, existingOnly = existingOnly)
                 }
                 coroutineContext.ensureActive()
                 val active = checkNotNull(created)
@@ -698,9 +724,9 @@ internal class HerdrController(
                         val valid = withContext(Dispatchers.Main.immediate) { session === active && connectionGeneration == generation }
                         !valid || active.setHerdrDisplay(next.improveTextContrast, next.focused)
                     },
-                    deliverAttach = { name ->
+                    deliverAttach = { name, requireRunning ->
                         val valid = withContext(Dispatchers.Main.immediate) { session === active && connectionGeneration == generation }
-                        !valid || active.attachHerdr(name)
+                        !valid || active.attachHerdr(name, requireRunning)
                     },
                     deliverCore = { selection ->
                         val valid = withContext(Dispatchers.Main.immediate) {
@@ -940,7 +966,7 @@ internal class HerdrController(
         return true
     }
 
-    fun selectSession(name: String) {
+    fun selectSession(name: String, existingOnly: Boolean = false) {
         if (core) return
         require(isValidHerdrSessionName(name))
         if (!mutableState.value.choosingSession) return
@@ -956,10 +982,10 @@ internal class HerdrController(
                 if (connectionGeneration != generation || session == null) return@launch
                 selectedName = name
                 mutableState.value = mutableState.value.copy(choosingSession = false, busy = true, sessionName = name)
-                inputDispatcher?.offerAttach(name)
+                inputDispatcher?.offerAttach(name, existingOnly)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: cc.galaxnet.novascale.billing.ProLimitReached) {
-                mutableState.value = mutableState.value.copy(busy = false)
+                mutableState.value = mutableState.value.copy(busy = false, status = uiText(R.string.pro_herdr_limit))
             } catch (_: Exception) {
                 mutableState.value = mutableState.value.copy(busy = false, status = uiText(R.string.pro_storage_error))
             }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sftp_favorite_add">Favorite this folder for sharing</string>
+    <string name="sftp_favorite_remove">Remove this folder from favorites</string>
+    <string name="sftp_favorite_failed">Could not access favorite folders.</string>
+    <string name="sftp_share_stale">The destination changed. Choose the folder again.</string>
+    <string name="sftp_share_reading">Reading file…</string>
+    <string name="sftp_share_exists">This name is taken. Choose a different name.</string>
+    <string name="sftp_share_invalid_name">Choose a valid file name.</string>
+    <string name="sftp_share_unknown">Upload unconfirmed. Check the folder before trying again.</string>
+    <string name="sftp_share_unverified">The server couldn’t verify this folder. Refresh or choose another folder.</string>
+    <string name="sftp_share_resolved">Resolves to %1$s</string>
+    <string name="sftp_share_no_folders">No subfolders</string>
+    <string name="sftp_share_here">Upload here</string>
+</resources>

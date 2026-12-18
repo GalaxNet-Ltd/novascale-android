@@ -66,6 +66,7 @@ internal fun HerdrCorePicker(
     initial: CoreSection = CoreSection.TERMINALS,
     onRefresh: (() -> Unit)? = null,
     onExecutable: ((String) -> Unit)? = null,
+    onShareSelection: ((HerdrCoreTarget) -> Unit)? = null,
     allowanceContent: @Composable () -> Unit = {},
 ) {
     var advanced by rememberSaveable { mutableStateOf(false) }
@@ -75,6 +76,8 @@ internal fun HerdrCorePicker(
     val pins by controller.pinnedCore.collectAsStateWithLifecycle(initialValue = emptySet())
     val rows = remember(inventory, section, pins) { inventory?.pickerRows(section, pins).orEmpty() }
     val switching = current != null
+    val allowCreate = inventory?.canCreate == true && onShareSelection == null
+    val canSelect = !busy && (onShareSelection == null || inventory?.canUpload == true)
     HerdrPickerSheet(
         title = stringResource(R.string.herdr_core_choose), onDismiss = onDismiss, dismissLabel = R.string.action_cancel,
         hostName = hostName.takeUnless { switching }, onRefresh = onRefresh,
@@ -92,7 +95,7 @@ internal fun HerdrCorePicker(
         val group = if (rows.isEmpty()) Modifier else
             Modifier.clip(MaterialTheme.shapes.medium).background(NovaTheme.colors.backgroundSecondary)
         val list = Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = NovaSpacing.screenMargin)
-            .padding(top = NovaSpacing.sm, bottom = if (inventory?.canCreate == true) 0.dp else NovaSpacing.sm)
+            .padding(top = NovaSpacing.sm, bottom = if (allowCreate) 0.dp else NovaSpacing.sm)
         sectionStates.SaveableStateProvider(if (inventory == null) "discovery" else section.name) {
             val scroll = rememberLazyListState()
             LaunchedEffect(status) {
@@ -107,6 +110,10 @@ internal fun HerdrCorePicker(
                     )
                 }
                 if (inventory == null) return@LazyColumn
+                if (onShareSelection != null && !inventory.canUpload) item(key = "unsupported") {
+                    Text(stringResource(R.string.herdr_share_unsupported), Modifier.padding(NovaSpacing.md),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                }
                 if (rows.isEmpty()) item(key = "empty") {
                     Text(
                         stringResource(section.empty), Modifier.padding(horizontal = NovaSpacing.xs, vertical = NovaSpacing.rowSpacing),
@@ -121,7 +128,7 @@ internal fun HerdrCorePicker(
                         )
                     }
                     when (row) {
-                        is CorePickerRow.Space -> CoreSpaceHeading(row.space, inventory.canCreate, busy) {
+                        is CorePickerRow.Space -> CoreSpaceHeading(row.space, allowCreate, busy) {
                             creation = inventory.creationDefaults(current, row.space)
                         }
                         is CorePickerRow.Tab -> Text(
@@ -132,13 +139,16 @@ internal fun HerdrCorePicker(
                         is CorePickerRow.Terminal -> {
                             val terminal = row.terminal
                             CoreRow(
-                                terminal, pinned = terminal.id in pins, enabled = !busy,
+                                terminal, pinned = terminal.id in pins, enabled = canSelect,
                                 selected = inventory.target(terminal.id) == current,
                                 localHost = hostName.takeIf { terminal.machineCoreId == null && terminal.label in duplicateNames },
                                 inbox = section == CoreSection.INBOX,
                                 onPin = { controller.pinCore(inventory, terminal.id, terminal.id !in pins) },
                                 onChoose = {
-                                    if (controller.selectCore(inventory, terminal.id) && switching) onDismiss()
+                                    if (canSelect && controller.selectCore(inventory, terminal.id)) {
+                                        if (onShareSelection != null) inventory.target(terminal.id)?.let(onShareSelection)
+                                        else if (switching) onDismiss()
+                                    }
                                 },
                             )
                         }
@@ -146,7 +156,7 @@ internal fun HerdrCorePicker(
                 }
             }
         }
-        if (inventory?.canCreate == true) {
+        if (allowCreate && inventory != null) {
             NovaSheetActions {
                 val label = if (section == CoreSection.MACHINES) {
                     stringResource(R.string.herdr_core_new_on, hostName.coreHostForAction())
@@ -164,7 +174,7 @@ internal fun HerdrCorePicker(
         }
     }
     creation?.let { defaults ->
-        if (inventory != null && inventory.canCreate && !busy) CoreCreationDialog(hostName, inventory, defaults,
+        if (inventory != null && allowCreate && !busy) CoreCreationDialog(hostName, inventory, defaults,
             onDismiss = { creation = null }, onCreate = {
                 if (controller.createCore(inventory, it)) {
                     creation = null

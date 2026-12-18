@@ -97,6 +97,7 @@ import cc.galaxnet.novascale.core.TailnetState
 import cc.galaxnet.novascale.remote.HostKeyConfirmationDialog
 import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.remote.SshTransport
+import cc.galaxnet.novascale.sharing.IncomingShare
 import cc.galaxnet.novascale.ui.NovaGroupedCard
 import cc.galaxnet.novascale.ui.NovaMenuDivider
 import cc.galaxnet.novascale.ui.NovaSpacing
@@ -115,10 +116,19 @@ internal fun SftpScreen(
     onSessionCloser: ((() -> Unit) -> Unit),
     onContentFullScreen: (Boolean) -> Unit,
     onEditSshSettings: (() -> Unit)?,
+    hostId: String = "",
+    incoming: IncomingShare? = null,
+    favorite: SftpFavorite? = null,
 ) {
     val context = LocalContext.current
+    if (favorite != null && (!favorite.matches(hostId, initialConfig) ||
+            !validShareDirectory(favorite.path) || !validShareDirectory(favorite.resolvedPath))) {
+        Text(stringResource(R.string.sftp_share_stale), Modifier.padding(NovaSpacing.screenMargin))
+        return
+    }
     val model = viewModel<SftpViewModel>(
-        key = "sftp:${initialConfig.transport}:${initialConfig.tailnetProfileId}:${initialConfig.host}:${initialConfig.port}",
+        key = "sftp:${initialConfig.transport}:${initialConfig.tailnetProfileId}:${initialConfig.host}:${initialConfig.port}" +
+            if (hostId.isBlank()) "" else ":$hostId:${favorite?.id}",
         factory = SftpViewModel.factory(context, tailnet),
     )
     val state by model.state.collectAsStateWithLifecycle()
@@ -130,7 +140,8 @@ internal fun SftpScreen(
     LaunchedEffect(state.preview != null, state.editingPath != null) {
         onContentFullScreen(state.preview != null || state.editingPath != null)
     }
-    SftpContent(model, state, tailnetState, initialConfig, previewSettings, onEditSshSettings)
+    SftpContent(model, state, tailnetState, initialConfig, previewSettings, onEditSshSettings,
+        hostId = hostId, incoming = incoming, favorite = favorite)
 }
 
 @Composable
@@ -142,7 +153,18 @@ internal fun SftpContent(
     previewSettings: FilePreviewSettings,
     onEditSshSettings: (() -> Unit)?,
     initialLink: SftpLink? = null,
+    hostId: String = "",
+    incoming: IncomingShare? = null,
+    favorite: SftpFavorite? = null,
 ) {
+    if (incoming != null && state.shareResult != null) {
+        AlertDialog(
+            onDismissRequest = incoming::finish,
+            text = { Text(state.shareResult.asString()) },
+            confirmButton = { NovaPrimaryButton(onClick = incoming::finish) { Text(stringResource(R.string.action_done)) } },
+        )
+        return
+    }
     var autoConnectStarted by remember(model, initialConfig.host) { mutableStateOf(false) }
     LaunchedEffect(model, tailnetState, initialConfig.host, state.connected, state.busy) {
         if (
@@ -153,7 +175,7 @@ internal fun SftpContent(
             initialConfig.validate() == null
         ) {
             autoConnectStarted = true
-            model.connect(initialConfig, initialLink)
+            model.connect(initialConfig, initialLink, favorite)
         }
     }
     state.hostKeyPrompt?.let { prompt ->
@@ -174,9 +196,10 @@ internal fun SftpContent(
             state = state,
             config = initialConfig,
             tailnetRunning = (initialConfig.transport == SshTransport.DIRECT || tailnetState is TailnetState.Running),
-            onConnect = { model.connect(initialConfig, initialLink) },
+            onConnect = { model.connect(initialConfig, initialLink, favorite) },
             onEditSshSettings = onEditSshSettings,
         )
+        incoming != null -> SftpShareBrowser(state, model, initialConfig, hostId, incoming)
         state.preview != null -> {
             val preview = checkNotNull(state.preview)
             SftpFilePreviewScreen(
@@ -193,7 +216,7 @@ internal fun SftpContent(
             )
         }
         state.editingPath != null -> SftpEditor(state, model, handleBack = initialLink == null)
-        else -> SftpBrowser(state, model, previewSettings, initialConfig.endpoint)
+        else -> SftpBrowser(state, model, previewSettings, initialConfig, hostId)
     }
 }
 
@@ -264,12 +287,13 @@ private fun SftpBrowser(
     state: SftpConnectionState,
     model: SftpViewModel,
     previewSettings: FilePreviewSettings,
-    host: String,
+    config: RemoteConnectionConfig,
+    hostId: String,
 ) {
     val clipboard = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
     var actionsExpanded by remember { mutableStateOf(false) }
-    val showSecurity = rememberSshSecuritySheet(state.security, host)
+    val showSecurity = rememberSshSecuritySheet(state.security, config.endpoint)
     var searchVisible by rememberSaveable { mutableStateOf(false) }
     var sortDialogVisible by remember { mutableStateOf(false) }
     var createKind by remember { mutableStateOf<CreateKind?>(null) }
@@ -431,6 +455,7 @@ private fun SftpBrowser(
                     )
                 }
             }
+            if (hostId.isNotBlank()) SftpFavoriteButton(state.reviewedFolder(hostId, config))
             IconButton(
                 onClick = {
                     searchVisible = !searchVisible
@@ -628,7 +653,7 @@ internal fun sftpBreadcrumbs(path: String): List<SftpBreadcrumb> {
 }
 
 @Composable
-private fun SftpBreadcrumbs(
+internal fun SftpBreadcrumbs(
     currentPath: String,
     enabled: Boolean,
     onPath: (String) -> Unit,
@@ -685,7 +710,7 @@ private fun SftpBreadcrumbs(
 }
 
 @Composable
-private fun TransferCard(transfer: SftpTransfer, onCancel: () -> Unit) {
+internal fun TransferCard(transfer: SftpTransfer, onCancel: () -> Unit) {
     NovaGroupedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -731,11 +756,11 @@ private fun TransferCard(transfer: SftpTransfer, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun SftpEntryRow(
+internal fun SftpEntryRow(
     entry: SftpEntry,
     enabled: Boolean,
     onOpen: () -> Unit,
-    onActions: () -> Unit,
+    onActions: (() -> Unit)? = null,
 ) {
     Surface(color = NovaTheme.colors.backgroundSecondary) {
         Row(
@@ -780,7 +805,7 @@ private fun SftpEntryRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onActions, enabled = enabled) {
+            if (onActions != null) IconButton(onClick = onActions, enabled = enabled) {
                 Icon(
                     Icons.Outlined.MoreVert,
                     contentDescription = stringResource(R.string.cd_actions_for_file, entry.name),
@@ -1173,7 +1198,9 @@ private fun SftpEntry.details(): String {
 @Composable
 private fun transferDescription(transfer: SftpTransfer): String {
     val direction = stringResource(
-        if (transfer.direction == SftpTransferDirection.UPLOAD) {
+        if (transfer.preparing) {
+            R.string.sftp_share_reading
+        } else if (transfer.direction == SftpTransferDirection.UPLOAD) {
             R.string.transfer_uploading
         } else {
             R.string.transfer_downloading

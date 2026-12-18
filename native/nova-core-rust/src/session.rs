@@ -128,6 +128,8 @@ enum HerdrCommand {
     Close,
     HerdrAttach {
         session_name: String,
+        #[serde(default)]
+        existing_only: bool,
     },
     HerdrCoreAttach(crate::herdr_core::Attach),
     HerdrCoreCreate(crate::herdr_core::Creation),
@@ -224,16 +226,21 @@ fn parse_herdr_command(json: &str) -> Option<Command> {
                 ansi,
             })
         }
-        HerdrCommand::HerdrAttach { session_name }
-            if !session_name.is_empty()
-                && session_name.len() <= 64
-                && session_name != "."
-                && session_name != ".."
-                && session_name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) =>
+        HerdrCommand::HerdrAttach {
+            session_name,
+            existing_only,
+        } if !session_name.is_empty()
+            && session_name.len() <= 64
+            && session_name != "."
+            && session_name != ".."
+            && session_name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) =>
         {
-            Some(Command::HerdrAttach { session_name })
+            Some(Command::HerdrAttach {
+                session_name,
+                existing_only,
+            })
         }
         HerdrCommand::Close => Some(Command::Close),
         _ => None,
@@ -1842,6 +1849,15 @@ mod tests {
         assert!(
             parse_herdr_command(r#"{"type":"herdr_attach","session_name":"../danger"}"#).is_none()
         );
+        assert!(matches!(
+            parse_herdr_command(
+                r#"{"type":"herdr_attach","session_name":"dev","existing_only":true}"#
+            ),
+            Some(Command::HerdrAttach {
+                existing_only: true,
+                ..
+            })
+        ));
         let (mut local, mut peer) = std::os::unix::net::UnixStream::pair().unwrap();
         // The shared Command deserializer adopts SFTP file descriptors. The
         // Herdr-only parser must reject that variant without touching the FD.

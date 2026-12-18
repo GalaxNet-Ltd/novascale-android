@@ -93,6 +93,9 @@ internal interface TerminalRuntime : AutoCloseable {
 
     fun send(bytes: ByteArray)
     fun linkHost(target: ShellInputTarget): LinkedSftpHost? = null
+    /** Share review must name the live login, even after a saved profile edit. */
+    fun shareEndpoint(target: ShellInputTarget): String? =
+        linkHost(target)?.config?.let { "${it.username.trim()}@${it.endpoint}" }
     fun pasteUpload(bytes: ByteArray, target: ShellInputTarget): Boolean = false
 
     fun resize(newColumns: Int, newRows: Int)

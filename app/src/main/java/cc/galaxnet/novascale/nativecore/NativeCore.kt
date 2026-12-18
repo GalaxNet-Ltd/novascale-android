@@ -183,8 +183,8 @@ internal class NativeSession private constructor(val id: Long) : AutoCloseable {
             .put("herdr_target_epoch", targetEpoch),
     )
 
-    fun attachHerdr(name: String): Boolean = send(
-        JSONObject().put("type", "herdr_attach").put("session_name", name),
+    fun attachHerdr(name: String, existingOnly: Boolean = false): Boolean = send(
+        JSONObject().put("type", "herdr_attach").put("session_name", name).put("existing_only", existingOnly),
     )
 
     fun attachHerdrCore(coreId: String, terminalId: String, machineCoreId: String? = null, epoch: Long = 0L): Boolean = send(
@@ -374,10 +374,12 @@ internal class NativeSession private constructor(val id: Long) : AutoCloseable {
         localFd: Int,
         totalBytes: Long?,
         requestId: String = UUID.randomUUID().toString(),
+        reviewedDirectory: String? = null,
     ): String {
         check(send(
             JSONObject()
                 .put("type", "sftp_upload")
+                .put("reviewed_directory", reviewedDirectory)
                 .put("request_id", requestId)
                 .put("path", path)
                 .put("local_fd", localFd)
@@ -460,8 +462,9 @@ internal class NativeSession private constructor(val id: Long) : AutoCloseable {
         }
 
         fun prepareHerdr(request: NativeSessionRequest, executable: String, sessionName: String?,
-            improveTextContrast: Boolean = true, focused: Boolean = true): PreparedStart {
+            improveTextContrast: Boolean = true, focused: Boolean = true, existingOnly: Boolean = false): PreparedStart {
             val payload = JSONObject(request.toJson()).put("herdrExecutable", executable)
+                .put("herdrExistingOnly", existingOnly)
                 .put("herdrImproveTextContrast", improveTextContrast).put("herdrFocused", focused)
             sessionName?.let { payload.put("herdrSessionName", it) }
             return PreparedStart("herdr", payload.toString())

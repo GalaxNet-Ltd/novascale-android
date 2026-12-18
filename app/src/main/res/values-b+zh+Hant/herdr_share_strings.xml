@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="herdr_share_no_sessions">沒有執行中的工作階段。請在 Herdr 中啟動工作階段後重新整理。</string>
+    <string name="herdr_share_unsupported">此 Core 不支援上傳檔案。</string>
+    <string name="herdr_share_switch_title">切換 Herdr 工作階段？</string>
+    <string name="herdr_share_switch">要中斷此裝置與 %1$s 的連線並連線到 %2$s 嗎？原工作階段會繼續在伺服器上執行。</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sftp_favorite_add">将此文件夹收藏为分享目标</string>
+    <string name="sftp_favorite_remove">从收藏中移除此文件夹</string>
+    <string name="sftp_favorite_failed">无法访问收藏的文件夹。</string>
+    <string name="sftp_share_stale">目标已更改。请重新选择文件夹。</string>
+    <string name="sftp_share_reading">正在读取文件…</string>
+    <string name="sftp_share_exists">此名称已被使用。请使用其他名称。</string>
+    <string name="sftp_share_invalid_name">请输入有效的文件名。</string>
+    <string name="sftp_share_unknown">上传结果未确认。请先检查文件夹再重试。</string>
+    <string name="sftp_share_unverified">服务器无法验证此文件夹。请刷新或选择其他文件夹。</string>
+    <string name="sftp_share_resolved">实际上传目录为 %1$s</string>
+    <string name="sftp_share_no_folders">没有子文件夹</string>
+    <string name="sftp_share_here">上传到此处</string>
+</resources>

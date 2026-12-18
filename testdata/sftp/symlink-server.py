@@ -15,6 +15,7 @@ import signal
 import socket
 import tempfile
 import threading
+import time
 
 import paramiko
 
@@ -80,6 +81,9 @@ class Files(paramiko.SFTPServerInterface):
 
     def open(self, path, flags, attr):
         def opening():
+            if path in ("/real-dir/example.json", "/real-dir/example.csv"):
+                # Allow the Android provider to process any premature close before the first write.
+                time.sleep(0.5)
             descriptor = os.open(self.local(path), flags, 0o600)
             mode = "r+b" if flags & os.O_RDWR else "wb" if flags & os.O_WRONLY else "rb"
             stream = os.fdopen(descriptor, mode)
@@ -114,10 +118,12 @@ def main():
         root = Path(directory)
         (root / "real-dir").mkdir()
         (root / "real-dir/child.txt").write_text("nested target\n")
+        (root / "real-dir/example.json").write_text('{"id":42}\n')
+        (root / "real-dir/example.csv").write_text("id,name\n42,fixture\n")
         (root / "real-file.txt").write_text("original target\n")
         (root / "large.bin").write_bytes(b"x" * (2 * 1024 * 1024 + 4096))
         for name, target in {
-            "A-folder": "real-dir", "B-folder-chain": "A-folder",
+            "A-folder": "real-dir", "B-folder-chain": "A-folder", "J-downloads": "real-dir",
             "C-relative-file.txt": "real-file.txt", "D-file-chain.txt": "C-relative-file.txt",
             "E-absolute-file.txt": str(root / "real-file.txt"),
             "F-dangling": "missing-target.txt", "G-loop": "G-loop",

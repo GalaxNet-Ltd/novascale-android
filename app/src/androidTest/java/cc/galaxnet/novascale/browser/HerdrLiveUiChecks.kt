@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.KeyEvent
@@ -32,6 +33,7 @@ import cc.galaxnet.novascale.AppDestination
 import cc.galaxnet.novascale.HerdrAttachment
 import cc.galaxnet.novascale.NovaScaleApplication
 import cc.galaxnet.novascale.R
+import cc.galaxnet.novascale.asPeer
 import cc.galaxnet.novascale.herdr.HerdrController
 import cc.galaxnet.novascale.herdr.HerdrScreen
 import cc.galaxnet.novascale.terminal.NovaTerminalView
@@ -248,6 +250,10 @@ internal object HerdrLiveUiChecks {
                 val documentPath = receipt()
                 check(documentPath.endsWith("/fixture data.bin") && "fixturedata.bin" !in terminalText())
                 check(clipboard.primaryClip?.getItemAt(0)?.uri == photo)
+                // The receipt can hide the IME. Wait for the replacement frame
+                // before tapping so the stale-frame check remains meaningful.
+                until("visible upload receipt") { find(activity.getString(R.string.herdr_upload_paste_path)) != null }
+                ready()
                 click(activity.getString(R.string.herdr_upload_paste_path))
                 idle()
                 until("direct paste of the quoted document path") {
@@ -710,6 +716,44 @@ internal object HerdrLiveUiChecks {
             click(activity.getString(R.string.cd_close_terminal))
             click(activity.getString(R.string.action_cancel))
             check(controller.state.value.connected) { "Cancelling close disconnected" }
+            // Enter through Share while the TUI is still open. Browse the saved
+            // host to rediscover the running session without replacing it.
+            ready()
+            val before = checkNotNull(controller.uploadTarget())
+            val visits = checkNotNull(ledger).visits.keys.toSet()
+            val host = runBlocking { app.traditionalHosts.save(null, "TUI share fixture", config) }
+            try {
+                test.runOnMainSync {
+                    val route = AppDestination.TraditionalHerdr(host, host.asPeer(config), false)
+                    app.herdrControllers[host.id] = HerdrAttachment(controller, route, host.name)
+                    activity.startActivity(Intent().setClassName(test.context.packageName, ShareSourceActivity::class.java.name))
+                }
+                click(activity.getString(R.string.share_herdr))
+                until("retained TUI row") { find(name) != null }
+                click(activity.getString(R.string.herdr_title))
+                click(host.name)
+                // Compose deliberately removes the click action on an already
+                // selected radio row. The active session must be preselected.
+                until("running TUI selected") {
+                    find(name)?.parent?.isChecked == true &&
+                        find(activity.getString(R.string.herdr_connect), forClick = true) != null
+                }
+                check(find(activity.getString(R.string.herdr_session_new)) == null)
+                click(activity.getString(R.string.herdr_connect))
+                until("TUI attachment review") { find("fixture data.bin") != null }
+                click(activity.getString(R.string.share_upload))
+                until("incoming TUI receipt") { controller.uploads.state.value.path?.endsWith("/fixture data.bin") == true }
+                until("TUI path decision") { find(activity.getString(R.string.herdr_upload_paste_path)) != null }
+                check(before.matchesForPaste(controller.uploadTarget(), controller.state.value.snapshotTarget))
+                check(checkNotNull(ledger).visits.keys == visits)
+                test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                until("dismiss share") { controller.uploads.state.value.idle }
+                click(activity.getString(R.string.herdr_detach))
+                until("return from TUI share") { activity.hasWindowFocus() }
+            } finally {
+                test.runOnMainSync { app.herdrControllers.remove(host.id) }
+                runBlocking { app.traditionalHosts.delete(host) }
+            }
         } finally {
             if (checkService) {
                 test.runOnMainSync { app.herdrControllers.remove(name) }

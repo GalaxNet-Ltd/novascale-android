@@ -231,7 +231,7 @@ fn compatibility(path: &str, name: &str) -> String {
         "printf '\\036NOVA_CLIENT_V1\\037'; {executable} --session {name} status client --json && printf '\\036NOVA_SERVER_V1\\037' && {executable} --session {name} status server --json"
     )
 }
-fn compatible(bytes: &[u8]) -> bool {
+fn compatible(bytes: &[u8], existing_only: bool) -> bool {
     let Ok(s) = std::str::from_utf8(bytes) else {
         return false;
     };
@@ -255,7 +255,7 @@ fn compatible(bytes: &[u8]) -> bool {
         return false;
     };
     client["endpoint_protocol_generation"].as_u64() == Some(1)
-        && (server["running"].as_bool() == Some(false)
+        && ((!existing_only && server["running"].as_bool() == Some(false))
             || (server["running"].as_bool() == Some(true)
                 && server["capabilities"]["endpoint_protocol_generation"].as_u64() == Some(1)))
 }
@@ -348,14 +348,14 @@ pub async fn run_herdr(
     let mut event = CoreEvent::named("herdr_sessions");
     event.payload = Some(&sessions);
     emit(&events, event);
-    let name = if let Some(name) = request.herdr_session_name.take() {
-        name
+    let (name, existing_only) = if let Some(name) = request.herdr_session_name.take() {
+        (name, request.herdr_existing_only)
     } else {
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => return Ok(()),
                 command = commands.recv() => match command {
-                    Some(Command::HerdrAttach { session_name }) => break session_name,
+                    Some(Command::HerdrAttach { session_name, existing_only }) => break (session_name, existing_only),
                     Some(Command::HerdrDisplay { improve_text_contrast, focused }) => {
                         request.herdr_improve_text_contrast = improve_text_contrast;
                         request.herdr_focused = focused;
@@ -371,7 +371,21 @@ pub async fn run_herdr(
     if !valid_name(&name) {
         return Err(SessionError::HerdrDiscovery);
     }
-    if !compatible(&exec_collect(&session, compatibility(&path, &name), &cancel).await?) {
+    // A share can only attach to a session that was discovered and is still
+    // running at the compatibility check. The normal picker can start a server.
+    if existing_only
+        && !sessions["sessions"].as_array().is_some_and(|items| {
+            items
+                .iter()
+                .any(|item| item["name"] == name && item["running"] == true)
+        })
+    {
+        return Err(SessionError::HerdrDiscovery);
+    }
+    if !compatible(
+        &exec_collect(&session, compatibility(&path, &name), &cancel).await?,
+        existing_only,
+    ) {
         return Err(SessionError::HerdrCompatibility);
     }
     let mut channel = tokio::select! {
@@ -747,7 +761,12 @@ mod tests {
     }
     #[test]
     fn parses_compatible_running_and_stopped_server() {
-        assert!(compatible(b"\x1eNOVA_CLIENT_V1\x1f{\"endpoint_protocol_generation\":1}\x1eNOVA_SERVER_V1\x1f{\"running\":true,\"capabilities\":{\"endpoint_protocol_generation\":1}}"));
-        assert!(!compatible(b"\x1eNOVA_CLIENT_V1\x1f{\"endpoint_protocol_generation\":1}\x1eNOVA_SERVER_V1\x1f{\"running\":true,\"capabilities\":{\"endpoint_protocol_generation\":2}}"));
+        let running = b"\x1eNOVA_CLIENT_V1\x1f{\"endpoint_protocol_generation\":1}\x1eNOVA_SERVER_V1\x1f{\"running\":true,\"capabilities\":{\"endpoint_protocol_generation\":1}}";
+        let stopped = b"\x1eNOVA_CLIENT_V1\x1f{\"endpoint_protocol_generation\":1}\x1eNOVA_SERVER_V1\x1f{\"running\":false}";
+        assert!(compatible(running, true));
+        assert!(compatible(running, false));
+        assert!(!compatible(stopped, true));
+        assert!(compatible(stopped, false));
+        assert!(!compatible(b"\x1eNOVA_CLIENT_V1\x1f{\"endpoint_protocol_generation\":1}\x1eNOVA_SERVER_V1\x1f{\"running\":true,\"capabilities\":{\"endpoint_protocol_generation\":2}}", false));
     }
 }

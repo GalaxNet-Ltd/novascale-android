@@ -37,6 +37,17 @@ The Android application includes:
   ML-KEM or SNTRUP and supports classical SSH when required. The shield describes
   the SSH exchange independently of your login key and the tailnet handshake.
 - Optional tmux and Herdr TUI session discovery in SSH settings. Each tab can open a plain shell, attach to an existing session or create one. Detaching the remote client returns to a shell in that tab. These SSH options are free.
+- In another Android app, share one file or image to **NovaScale**. Pick
+  a connected **Terminal** tab or a native **Herdr** session. You can
+  also find an existing TUI session or Core terminal on a saved host.
+  Review the destination, tap **Upload**, then choose **Paste path** or
+  **Copy path**. Paste leaves Enter up to you. Shared files keep their
+  original bytes, up to 64 MiB for SSH and TUI or 8 MiB for Core.
+- To send a file directly to a folder, choose **SFTP folder**, browse
+  to the destination and tap **Upload here**. You can change the name
+  before confirming. For a folder link, review the resolved directory too.
+  Star a folder in Files to find it here next time.
+  The transfer needs temporary space on the device.
 - In any SSH tab, tap **Paste** above the keyboard to insert text or a web link. If the Android clipboard contains one readable file or image, NovaScale uploads it through SFTP to a private directory under `/tmp` on the SSH host. Choose **Paste path** to insert the path without pressing Enter or **Copy path** to save it for later. Files can be up to 64 MiB and clipboard images up to 8 MiB. Large images may be scaled down.
 - **Settings → Background & notifications** shows the optional service for active SSH and native Herdr sessions, session counts and Android battery settings. Enable terminal alerts separately. After more than 30 seconds away or a network change, NovaScale checks resumable connections and keeps responsive sessions. Android can still suspend networking or stop the app.
 - **Settings → Terminal → Advanced terminal integration** shows remote titles and command progress by default. Custom SSH tab names take priority. You can turn off either feature separately. Turning off integration keeps host information in alerts and preserves your choices.

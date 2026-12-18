@@ -5,6 +5,7 @@ package cc.galaxnet.novascale.browser
 import android.app.Instrumentation
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -17,8 +18,12 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.core.content.FileProvider
+import cc.galaxnet.novascale.AppDestination
+import cc.galaxnet.novascale.HerdrAttachment
 import cc.galaxnet.novascale.NovaScaleApplication
 import cc.galaxnet.novascale.R
+import cc.galaxnet.novascale.asPeer
+import cc.galaxnet.novascale.herdrProviderKey
 import cc.galaxnet.novascale.billing.*
 import cc.galaxnet.novascale.herdr.HerdrAlertTarget
 import cc.galaxnet.novascale.herdr.HerdrController
@@ -117,6 +122,10 @@ internal object HerdrCoreUiChecks {
                 generateSequence(find(matches)) { it.parent }.firstOrNull { it.isClickable && it.isEnabled }
                     ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
             }
+            fun labeled(id: Int): (AccessibilityNodeInfo) -> Boolean {
+                val label = activity.getString(id)
+                return { it.contentDescription?.toString() == label || it.text?.toString() == label }
+            }
             click("accessible picker row") {
                 it.text?.toString()?.split('·')?.any { part -> part.trim() == terminal } == true
             }
@@ -128,10 +137,6 @@ internal object HerdrCoreUiChecks {
             // An unnamed Core terminal follows the running program's OSC title.
             // The open key panel must survive output and live header changes.
             test.uiAutomation.withInteractiveWindows {
-                fun labeled(id: Int): (AccessibilityNodeInfo) -> Boolean {
-                    val label = activity.getString(id)
-                    return { it.contentDescription?.toString() == label || it.text?.toString() == label }
-                }
                 val specialKeys = labeled(R.string.terminal_special_keys)
                 val reorder = labeled(R.string.terminal_key_reorder)
                 click("show keyboard", labeled(R.string.herdr_keyboard))
@@ -359,6 +364,43 @@ internal object HerdrCoreUiChecks {
                     state.snapshotTarget?.sessionId == current.sessionId && state.coreTarget == createdTarget &&
                         state.snapshot?.accessibleText()?.contains("NOVA_CORE_RETAINED_713") == false && singleCoveredVisit()
                 }
+            }
+            // The final free visit is already in use. A real share must resume the same
+            // detached Core controller without asking for another slot or pasting input.
+            onMain { visible.value = false }
+            waitFor("detach before share") { usage.state.value.activeVisits == 0 }
+            val host = runBlocking { app.traditionalHosts.save(null, "Core share fixture", config) }
+            val key = herdrProviderKey(host.id, true)
+            try {
+                test.uiAutomation.withInteractiveWindows {
+                    onMain {
+                        val route = AppDestination.TraditionalHerdr(host, host.asPeer(config), true)
+                        app.herdrControllers[key] = HerdrAttachment(controller, route, host.name)
+                        activity.startActivity(Intent().setClassName(test.context.packageName, ShareSourceActivity::class.java.name)
+                            .putExtra("small", true))
+                    }
+                    click("Herdr share picker", labeled(R.string.share_herdr))
+                    click("detached Core row") { it.text?.contains(host.name) == true }
+                    waitFor("Core upload review") {
+                        find { it.text?.contains("fixture data.bin") == true } != null &&
+                            find { it.text?.contains(config.endpoint) == true && it.text?.contains(createdTarget.terminalId) == true } != null &&
+                            singleCoveredVisit()
+                    }
+                    click("confirmed Core share", labeled(R.string.share_upload))
+                    waitFor("shared Core file receipt") {
+                        val path = controller.uploads.state.value.path
+                        path != null && find { it.text?.toString() == path } != null &&
+                            controller.state.value.coreTarget == createdTarget && singleCoveredVisit()
+                    }
+                    test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                    waitFor("dismiss Core receipt") { controller.uploads.state.value.idle }
+                    click("detach after Core upload", labeled(R.string.herdr_detach))
+                    waitFor("return from Core share") { onMain { activity.hasWindowFocus() } && usage.state.value.activeVisits == 0 }
+                    waitFor("same retained Core viewer") { controller.state.value.snapshotTarget?.sessionId == current.sessionId }
+                }
+            } finally {
+                onMain { app.herdrControllers.remove(key) }
+                runBlocking { app.traditionalHosts.delete(host) }
             }
             val beforeClose = invalidations.get()
             test.runOnMainSync {

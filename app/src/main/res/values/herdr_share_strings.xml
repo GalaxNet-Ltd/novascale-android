@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="herdr_share_no_sessions">No running sessions. Start one in Herdr, then refresh.</string>
+    <string name="herdr_share_unsupported">This Core does not support file uploads.</string>
+    <string name="herdr_share_switch_title">Switch Herdr sessions?</string>
+    <string name="herdr_share_switch">Disconnect this device from %1$s and connect to %2$s? The previous session will keep running on the server.</string>
+</resources>

@@ -83,6 +83,7 @@ internal fun HerdrSessionPicker(
     selected: String, onSelect: (String) -> Unit,
     onConnect: (String) -> Unit, onRefresh: () -> Unit, onExecutable: (String) -> Unit,
     onDismiss: () -> Unit, ready: Boolean = true, busy: Boolean = false, status: String? = null,
+    existingOnly: Boolean = false,
     allowanceContent: @Composable () -> Unit = {},
 ) {
     var creating by rememberSaveable(hostName) { mutableStateOf(false) }
@@ -90,8 +91,8 @@ internal fun HerdrSessionPicker(
     var revealName by rememberSaveable(hostName) { mutableStateOf<String?>(null) }
     val enabled = ready && !busy
     // The default and a proposed name are destinations only after discovery succeeds.
-    val options = remember(ready, sessions, selected) {
-        if (ready) herdrSessionOptions(sessions, selected) else emptyList()
+    val options = remember(ready, sessions, selected, existingOnly) {
+        if (ready) herdrSessionOptions(sessions, selected, existingOnly) else emptyList()
     }
     val list = rememberLazyListState()
     val feedback = !status.isNullOrBlank() || busy
@@ -125,6 +126,10 @@ internal fun HerdrSessionPicker(
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
+            if (existingOnly && enabled && options.isEmpty() && !feedback) item {
+                Text(stringResource(R.string.herdr_share_no_sessions), Modifier.padding(NovaSpacing.md),
+                    style = MaterialTheme.typography.bodyMedium, color = NovaTheme.colors.textSecondary)
+            }
             itemsIndexed(options, key = { _, session -> session.name }) { index, session ->
                 if (index > 0) HerdrTuiDivider()
                 val chosen = session.name == selected
@@ -153,13 +158,14 @@ internal fun HerdrSessionPicker(
         }
         NovaSheetActions(Modifier.height(IntrinsicSize.Max)) {
             val action = Modifier.weight(1f).fillMaxHeight()
-            NovaSheetButton(stringResource(R.string.herdr_session_new), { creating = true }, action,
+            if (!existingOnly) NovaSheetButton(stringResource(R.string.herdr_session_new), { creating = true }, action,
                 icon = NovaIcons.Add, style = NovaSheetButtonStyle.Tonal, enabled = enabled)
             NovaSheetButton(stringResource(R.string.herdr_connect), { onConnect(selected) }, action,
-                icon = NovaIcons.Terminal, style = NovaSheetButtonStyle.Primary, enabled = enabled && isValidHerdrSessionName(selected))
+                icon = NovaIcons.Terminal, style = NovaSheetButtonStyle.Primary,
+                enabled = enabled && options.any { it.name == selected })
         }
     }
-    if (creating && enabled) HerdrEntryDialog(
+    if (!existingOnly && creating && enabled) HerdrEntryDialog(
         title = stringResource(R.string.herdr_session_new), label = stringResource(R.string.herdr_session_name),
         initial = "", help = stringResource(R.string.herdr_session_new_help),
         error = stringResource(R.string.herdr_session_invalid), valid = ::isValidHerdrSessionName,

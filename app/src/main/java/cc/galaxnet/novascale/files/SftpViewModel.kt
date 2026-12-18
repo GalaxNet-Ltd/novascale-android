@@ -9,6 +9,7 @@ package cc.galaxnet.novascale.files
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.util.Base64
@@ -25,6 +26,7 @@ import cc.galaxnet.novascale.remote.RemoteConnectionConfig
 import cc.galaxnet.novascale.remote.SshSecurity
 import cc.galaxnet.novascale.remote.sshStartError
 import cc.galaxnet.novascale.remote.startSshSession
+import cc.galaxnet.novascale.sharing.IncomingShare
 import cc.galaxnet.novascale.ui.UiText
 import cc.galaxnet.novascale.ui.asUiText
 import cc.galaxnet.novascale.ui.uiPlural
@@ -32,6 +34,7 @@ import cc.galaxnet.novascale.ui.uiText
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
@@ -93,6 +96,8 @@ internal data class SftpTransfer(
     val transferredBytes: Long = 0,
     val totalBytes: Long? = null,
     val canceling: Boolean = false,
+    val sharedPath: String? = null,
+    val preparing: Boolean = false,
 ) {
     val progress: Float?
         get() = totalBytes?.takeIf { it > 0 }?.let {
@@ -116,6 +121,8 @@ internal data class SftpConnectionState(
     val editorDirty: Boolean = false,
     val hostKeyPrompt: HostKeyPrompt? = null,
     val security: SshSecurity? = null,
+    val canonicalPath: String? = null,
+    val shareResult: UiText? = null,
 ) {
     val displayedEntries: List<SftpEntry>
         get() = filterAndSortSftpEntries(entries, searchText, showHiddenFiles, sortOrder)
@@ -136,12 +143,19 @@ internal class SftpViewModel(
     private var connectionGeneration = 0L
     private var eventJob: Job? = null
     private var lastConfig: RemoteConnectionConfig? = null
-    private var partialDownloadUri: Uri? = null
+    private class PendingDownload {
+        val requestId = java.util.UUID.randomUUID().toString()
+        val openSignal = CancellationSignal()
+        val result = CompletableDeferred<JSONObject>()
+    }
+
+    private var pendingDownload: PendingDownload? = null
     private var previewDownloadPath: String? = null
     private val previewLimitExceededRequests = mutableSetOf<String>()
     private var closeEditorAfterSave = false
+    private var shareReader: SftpShareSource? = null
 
-    fun connect(config: RemoteConnectionConfig, link: SftpLink? = null) {
+    fun connect(config: RemoteConnectionConfig, link: SftpLink? = null, favorite: SftpFavorite? = null) {
         config.validate()?.let { error ->
             mutableState.value = mutableState.value.copy(status = error)
             return
@@ -158,7 +172,8 @@ internal class SftpViewModel(
             )
             try {
                 val expected = knownHosts.fingerprint(config)
-                if (link != null && (link.host.config != config || expected != link.host.fingerprint)) {
+                if ((link != null && (link.host.config != config || expected != link.host.fingerprint)) ||
+                    (favorite != null && expected != favorite.fingerprint)) {
                     mutableState.value = SftpConnectionState(status = uiText(R.string.host_key_changed_warning))
                     return@launch
                 }
@@ -170,7 +185,7 @@ internal class SftpViewModel(
                     return@launch
                 }
                 nativeSession = session
-                eventJob = viewModelScope.launch(Dispatchers.IO) { pollEvents(session, link) }
+                eventJob = viewModelScope.launch(Dispatchers.IO) { pollEvents(session, link, favorite) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -214,6 +229,7 @@ internal class SftpViewModel(
         mutableState.value = mutableState.value.copy(
             status = uiText(R.string.sftp_status_loading, normalized),
             busy = true,
+            canonicalPath = null,
         )
         runNativeCommand { list(normalized) }
     }
@@ -293,6 +309,71 @@ internal class SftpViewModel(
         runNativeCommand { delete(entry.path, entry.deleteAsDirectory) }
     }
 
+    /** A share never infers the destination from the current browser path after a provider read. */
+    fun uploadShare(share: IncomingShare, folder: SftpFavorite, name: String, sessionId: Long?): Boolean {
+        val session = nativeSession ?: return false
+        val config = lastConfig ?: return false
+        val current = state.value
+        val path = joinRemotePath(folder.resolvedPath, name)
+        if (session.id != sessionId || sharedNameError(folder.resolvedPath, name, current.entries) != null ||
+            current.reviewedFolder(folder.hostId, config) != folder || !folder.routeActive(appContext, tailnet) ||
+            knownHosts.fingerprint(config) != folder.fingerprint || !share.consume()) return false
+        val request = SftpTransfer(
+            java.util.UUID.randomUUID().toString(), SftpTransferDirection.UPLOAD, name,
+            totalBytes = share.size, sharedPath = path, preparing = true,
+        )
+        val reader = SftpShareSource()
+        shareReader = reader
+        mutableState.value = current.copy(status = uiText(R.string.sftp_share_reading), busy = true, transfer = request)
+        val deadline = viewModelScope.launch {
+            while (shareReader === reader) {
+                kotlinx.coroutines.delay(5_000)
+                if (shareReader === reader && android.os.SystemClock.elapsedRealtime() - reader.lastProgress > 60_000L) {
+                    endPreparation(uiText(R.string.sftp_read_selected_failed))
+                }
+            }
+        }
+        reader.job = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                reader.read(appContext, share.uri, progress = { bytes ->
+                    update { if (shareReader !== reader) it else it.copy(transfer = request.copy(transferredBytes = bytes)) }
+                }) { descriptor, total ->
+                    val saved = folder.stillSaved(appContext, tailnet)
+                    withContext(Dispatchers.Main.immediate) {
+                        val latest = state.value
+                        if (shareReader !== reader) return@withContext
+                        if (!saved || session !== nativeSession || !latest.connected ||
+                            latest.transfer?.requestId != request.requestId || latest.currentPath != folder.path ||
+                            latest.canonicalPath != folder.resolvedPath || knownHosts.fingerprint(config) != folder.fingerprint ||
+                            !folder.routeActive(appContext, tailnet)) {
+                            endPreparation(uiText(R.string.sftp_share_stale))
+                            return@withContext
+                        }
+                        session.upload(path, descriptor.detachFd(), total, request.requestId, reviewedDirectory = folder.path)
+                        shareReader = null
+                        mutableState.value = latest.copy(status = uiText(R.string.sftp_status_uploading, name),
+                            transfer = request.copy(preparing = false, totalBytes = total))
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (shareReader === reader) endPreparation(uiText(R.string.sftp_read_selected_failed))
+                }
+            } finally {
+                deadline.cancel()
+            }
+        }
+        return true
+    }
+
+    private fun endPreparation(result: UiText) {
+        shareReader?.cancel()
+        shareReader = null
+        mutableState.value = state.value.copy(shareResult = result, busy = false, transfer = null)
+    }
+
     fun upload(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             val metadata = runCatching { contentResolver.documentMetadata(uri) }.getOrElse { error ->
@@ -345,36 +426,55 @@ internal class SftpViewModel(
     fun download(entry: SftpEntry, destination: Uri) {
         if (rejectUnavailableLink(entry)) return
         check(!entry.isDirectory)
-        viewModelScope.launch(Dispatchers.IO) {
-            val session = nativeSession ?: return@launch
-            val requestId = java.util.UUID.randomUUID().toString()
-            partialDownloadUri = destination
-            update {
-                it.copy(
-                    status = uiText(R.string.sftp_status_downloading, entry.name),
-                    busy = true,
-                    transfer = SftpTransfer(
-                        requestId = requestId,
-                        direction = SftpTransferDirection.DOWNLOAD,
-                        fileName = entry.name,
-                        totalBytes = entry.size,
-                    ),
-                )
-            }
-            runCatching {
-                contentResolver.openFileDescriptor(destination, "w")?.use { descriptor ->
-                    session.download(entry.path, descriptor.detachFd(), requestId)
-                } ?: error("Unable to open the destination")
-            }.onFailure { error ->
-                deletePartialDownload()
-                update {
-                    it.copy(
-                        status = error.message?.asUiText()
-                            ?: uiText(R.string.sftp_download_start_failed),
-                        busy = false,
-                        transfer = null,
-                    )
+        val session = nativeSession ?: return
+        if (state.value.transfer != null) return
+        val request = PendingDownload()
+        pendingDownload = request
+        mutableState.value = state.value.copy(
+            status = uiText(R.string.sftp_status_downloading, entry.name),
+            busy = true,
+            transfer = SftpTransfer(request.requestId, SftpTransferDirection.DOWNLOAD, entry.name, totalBytes = entry.size),
+        )
+        viewModelScope.launch {
+            var descriptor: ParcelFileDescriptor? = null
+            var saved = false
+            val status = try {
+                withContext(Dispatchers.IO) {
+                    // Retain the handle even if the coroutine is cancelled on return from IO.
+                    descriptor = contentResolver.openFileDescriptor(destination, "w", request.openSignal)
                 }
+                val transfer = state.value.transfer
+                check(pendingDownload === request && nativeSession === session &&
+                    transfer?.requestId == request.requestId && !transfer.canceling)
+                // Detaching the original signals close to Android before Rust has written any bytes.
+                val output = checkNotNull(descriptor)
+                session.download(entry.path, output.dup().detachFd(), request.requestId)
+                val result = request.result.await()
+                when {
+                    result.optBoolean("canceled") -> uiText(R.string.transfer_canceled_status, entry.name)
+                    result.errorOrNull() != null || !result.optBoolean("complete") -> uiText(R.string.sftp_operation_failed)
+                    else -> {
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            output.close()
+                            saved = true
+                        }
+                        uiText(R.string.download_complete, entry.name)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (state.value.transfer?.canceling == true) uiText(R.string.transfer_canceled_status, entry.name)
+                else uiText(R.string.sftp_download_start_failed)
+            } finally {
+                if (!saved) withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching { descriptor?.closeWithError("SFTP download incomplete") }
+                    runCatching { contentResolver.delete(destination, null, null) }
+                }
+            }
+            if (pendingDownload === request) {
+                pendingDownload = null
+                mutableState.value = state.value.copy(status = status, busy = false, transfer = null)
             }
         }
     }
@@ -487,12 +587,19 @@ internal class SftpViewModel(
     fun cancelTransfer() {
         val transfer = mutableState.value.transfer ?: return
         if (transfer.canceling) return
+        if (transfer.preparing) {
+            endPreparation(uiText(R.string.transfer_canceled_status, transfer.fileName))
+            return
+        }
+        val session = nativeSession ?: return
         mutableState.value = mutableState.value.copy(
             status = uiText(R.string.transfer_canceling_status),
             transfer = transfer.copy(canceling = true),
         )
+        val opening = pendingDownload?.openSignal
         viewModelScope.launch(Dispatchers.IO) {
-            nativeSession?.cancelSftpTransfer(transfer.requestId)
+            opening?.cancel()
+            session.cancelSftpTransfer(transfer.requestId)
         }
     }
 
@@ -548,7 +655,7 @@ internal class SftpViewModel(
         }
     }
 
-    private suspend fun pollEvents(session: NativeSession, link: SftpLink?) {
+    private suspend fun pollEvents(session: NativeSession, link: SftpLink?, favorite: SftpFavorite?) {
         var pending = link?.takeUnless { it.path == "/" }
         while (viewModelScope.isActive && nativeSession === session) {
             val event = session.pollEvent(750) ?: continue
@@ -566,12 +673,13 @@ internal class SftpViewModel(
                             status = uiText(R.string.sftp_status_connected),
                             busy = true,
                             connected = true,
+                            currentPath = favorite?.path ?: "/",
                         )
                     }
-                    session.list(pending?.let { parentRemotePath(it.path) } ?: "/")
+                    session.list(favorite?.path ?: pending?.let { parentRemotePath(it.path) } ?: "/")
                 }
                 "sftp_list" -> {
-                    handleList(event, session, pending)
+                    handleList(event, session, pending, favorite)
                     pending = null
                 }
                 "sftp_read" -> handleRead(event)
@@ -580,7 +688,7 @@ internal class SftpViewModel(
                 "sftp_transfer_progress" -> handleTransferProgress(event)
                 "sftp_upload", "sftp_download" -> handleTransferFinished(event, session)
                 "host_key_unknown", "host_key_changed" -> {
-                    if (link == null) handleHostKey(event) else {
+                    if (link == null && favorite == null) handleHostKey(event) else {
                         // A file link cannot authorize a host-key change.
                         update { it.copy(status = uiText(R.string.host_key_changed_warning), busy = false, connected = false, security = null) }
                         session.close()
@@ -588,8 +696,12 @@ internal class SftpViewModel(
                     }
                 }
                 "error" -> update {
+                    abandonDownload()
+                    shareReader?.cancel()
+                    shareReader = null
                     deletePreviewDownload()
                     it.copy(
+                        shareResult = it.afterDisconnect(),
                         status = event.message?.asUiText()
                             ?: uiText(R.string.sftp_status_failed),
                         busy = false,
@@ -603,10 +715,13 @@ internal class SftpViewModel(
                     )
                 }
                 "closed", "event_stream_closed" -> {
-                    deletePartialDownload()
                     deletePreviewDownload()
                     update {
+                        abandonDownload()
+                        shareReader?.cancel()
+                        shareReader = null
                         it.copy(
+                            shareResult = it.afterDisconnect(),
                             status = uiText(R.string.sftp_status_closed),
                             busy = false,
                             connected = false, security = null,
@@ -643,10 +758,18 @@ internal class SftpViewModel(
         }
     }
 
-    private suspend fun handleList(event: NativeEvent, session: NativeSession, link: SftpLink?) {
+    private suspend fun handleList(event: NativeEvent, session: NativeSession, link: SftpLink?, favorite: SftpFavorite?) {
         val payload = event.payload ?: return
         payload.errorOrNull()?.let { error ->
             update { it.copy(status = error.asUiText(), busy = false) }
+            return
+        }
+        val listed = payload.optString("path", "/")
+        val resolved = payload.opt("canonicalPath") as? String
+        if (favorite != null && listed == favorite.path && resolved != favorite.resolvedPath) {
+            // A favorite includes the original target. Never offer the contents of a retargeted link.
+            update { it.copy(busy = false, entries = emptyList(), canonicalPath = null,
+                shareResult = uiText(R.string.sftp_share_stale)) }
             return
         }
         val array = payload.optJSONArray("entries") ?: return
@@ -670,7 +793,8 @@ internal class SftpViewModel(
             it.copy(
                 status = uiPlural(R.plurals.item_count, entries.size),
                 busy = false,
-                currentPath = payload.optString("path", "/"),
+                currentPath = listed,
+                canonicalPath = resolved,
                 entries = entries,
             )
         }
@@ -780,6 +904,18 @@ internal class SftpViewModel(
         val transfer = mutableState.value.transfer?.takeIf { it.requestId == requestId } ?: return
         val error = payload.errorOrNull()
         val canceled = payload.optBoolean("canceled")
+        if (transfer.sharedPath != null) {
+            val result = when {
+                canceled -> uiText(R.string.transfer_canceled_status, transfer.fileName)
+                error == "A remote item with this name already exists" -> uiText(R.string.sftp_share_exists)
+                error == "Remote directory changed" -> uiText(R.string.sftp_share_stale)
+                error == null && payload.opt("complete") == true && payload.opt("path") == transfer.sharedPath &&
+                    payload.optionalLong("bytes") == transfer.totalBytes -> uiText(R.string.upload_complete, transfer.sharedPath)
+                else -> uiText(R.string.sftp_share_unknown)
+            }
+            update { it.copy(shareResult = result, busy = false, transfer = null) }
+            return
+        }
         if (transfer.purpose == SftpTransferPurpose.PREVIEW) {
             val exceededLimit = previewLimitExceededRequests.remove(requestId)
             val downloadedPath = previewDownloadPath
@@ -849,16 +985,17 @@ internal class SftpViewModel(
             return
         }
         if (transfer.direction == SftpTransferDirection.DOWNLOAD) {
-            if (error != null || canceled) deletePartialDownload() else partialDownloadUri = null
+            withContext(Dispatchers.Main.immediate) {
+                pendingDownload?.takeIf { it.requestId == requestId }?.result?.complete(payload)
+            }
+            return
         }
         val status: UiText = when {
             canceled -> uiText(R.string.transfer_canceled_status, transfer.fileName)
             error != null -> error.asUiText()
-            transfer.direction == SftpTransferDirection.UPLOAD ->
-                uiText(R.string.upload_complete, transfer.fileName)
-            else -> uiText(R.string.download_complete, transfer.fileName)
+            else -> uiText(R.string.upload_complete, transfer.fileName)
         }
-        if (transfer.direction == SftpTransferDirection.UPLOAD && error == null && !canceled) {
+        if (error == null && !canceled) {
             update { it.copy(status = status, busy = true, transfer = null) }
             session.list(mutableState.value.currentPath)
         } else {
@@ -868,11 +1005,13 @@ internal class SftpViewModel(
 
     /** Detach synchronously so a delayed cleanup cannot close a new session. */
     private fun detachNative(): NativeSession? {
+        shareReader?.cancel()
+        shareReader = null
         eventJob?.cancel()
         eventJob = null
         val session = nativeSession
         nativeSession = null
-        deletePartialDownload()
+        abandonDownload()
         deletePreviewDownload()
         previewLimitExceededRequests.clear()
         return session
@@ -883,10 +1022,11 @@ internal class SftpViewModel(
         withContext(NonCancellable + Dispatchers.IO) { runCatching { old?.close() } }
     }
 
-    private fun deletePartialDownload() {
-        val uri = partialDownloadUri ?: return
-        partialDownloadUri = null
-        runCatching { contentResolver.delete(uri, null, null) }
+    private fun abandonDownload() {
+        val request = pendingDownload ?: return
+        pendingDownload = null
+        request.result.cancel()
+        CoroutineScope(Dispatchers.IO).launch { request.openSignal.cancel() }
     }
 
     private fun deletePreviewDownload() {
@@ -902,9 +1042,10 @@ internal class SftpViewModel(
     }
 
     override fun onCleared() {
+        shareReader?.cancel()
         invalidateConnectionAttempt()
         eventJob?.cancel()
-        deletePartialDownload()
+        abandonDownload()
         deletePreviewDownload()
         previewLimitExceededRequests.clear()
         runCatching { nativeSession?.close() }
@@ -921,6 +1062,9 @@ internal class SftpViewModel(
             }
     }
 }
+
+private fun SftpConnectionState.afterDisconnect(): UiText? =
+    if (transfer?.sharedPath == null) shareResult else uiText(R.string.sftp_share_unknown)
 
 private fun previewSizeError(maximumBytes: Long): UiText =
     uiText(R.string.preview_size_error, formatPreviewBytes(maximumBytes))

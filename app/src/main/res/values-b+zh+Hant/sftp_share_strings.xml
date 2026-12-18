@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sftp_favorite_add">將此資料夾加入分享喜好項目</string>
+    <string name="sftp_favorite_remove">從喜好項目移除此資料夾</string>
+    <string name="sftp_favorite_failed">無法存取喜好的資料夾。</string>
+    <string name="sftp_share_stale">目標已變更。請重新選擇資料夾。</string>
+    <string name="sftp_share_reading">正在讀取檔案…</string>
+    <string name="sftp_share_exists">此名稱已有人使用。請選擇其他名稱。</string>
+    <string name="sftp_share_invalid_name">請輸入有效的檔案名稱。</string>
+    <string name="sftp_share_unknown">上傳結果未確認。請先檢查資料夾再重試。</string>
+    <string name="sftp_share_unverified">伺服器無法驗證此資料夾。請重新整理或選擇其他資料夾。</string>
+    <string name="sftp_share_resolved">實際上傳目錄為 %1$s</string>
+    <string name="sftp_share_no_folders">沒有子資料夾</string>
+    <string name="sftp_share_here">上傳到此處</string>
+</resources>
