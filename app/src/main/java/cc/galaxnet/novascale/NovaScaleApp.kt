@@ -135,7 +135,6 @@ import cc.galaxnet.novascale.files.SftpScreen
 import cc.galaxnet.novascale.files.FilePreviewSettings
 import cc.galaxnet.novascale.files.FilePreviewSettingsViewModel
 import cc.galaxnet.novascale.files.FilePreviewSizeLimit
-import cc.galaxnet.novascale.review.ReviewSettings
 import cc.galaxnet.novascale.review.rememberReviewOnReturn
 import cc.galaxnet.novascale.nativecore.ghosttyTerminalProbe
 import cc.galaxnet.novascale.nativecore.rustCoreBuildInfo
@@ -257,7 +256,7 @@ internal sealed interface AppDestination : AppRoute {
 
 internal fun AppDestination?.settingsParent(): AppDestination? = when (this) {
     AppDestination.TerminalAppearance -> AppDestination.TerminalSettings
-    AppDestination.Versions, is AppDestination.LegalDocument -> AppDestination.Source
+    is AppDestination.LegalDocument -> AppDestination.Source
     else -> null
 }
 
@@ -1099,10 +1098,7 @@ internal fun NovaScaleApp(
                     onSizeLimit = filePreviewSettingsViewModel::setSizeLimit,
                 )
                 AppDestination.Source -> settingsLists.SaveableStateProvider("about") {
-                    SourceScreen(
-                        onVersions = { navigation.open(AppDestination.Versions) },
-                        onDocument = { navigation.open(AppDestination.LegalDocument(it)) },
-                    )
+                    SourceScreen { navigation.open(AppDestination.LegalDocument(it)) }
                 }
                 is AppDestination.LegalDocument -> LegalDocumentScreen(current.document)
             }
@@ -2594,20 +2590,12 @@ private fun AboutLink(@StringRes title: Int, icon: ImageVector, color: Color, ur
 }
 
 @Composable
-private fun SourceScreen(
-    onVersions: () -> Unit,
-    onDocument: (PackagedLegalDocument) -> Unit,
-) {
+private fun SourceScreen(onDocument: (PackagedLegalDocument) -> Unit) {
     val nativeCore = remember { runCatching { rustCoreBuildInfo() }.getOrNull() }
     val terminalProbe = remember { runCatching { ghosttyTerminalProbe() }.getOrNull() }
     val sourceUrl = remember { validReleaseWebUrl(BuildConfig.SOURCE_CODE_URL) }
 
     SettingsColumn {
-        SettingsGroup {
-            SettingsDestinationRow(R.string.versions_title, NovaIcons.Version, NovaTheme.colors.statusInfo,
-                BuildConfig.VERSION_NAME, onVersions)
-        }
-        ReviewSettings()
         SettingsGroup(R.string.section_legal) {
             AboutLink(R.string.privacy_policy, NovaIcons.Privacy, NovaTheme.colors.menuPrimary, BuildConfig.PRIVACY_POLICY_URL)
             SettingsDivider()

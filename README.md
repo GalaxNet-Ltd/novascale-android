@@ -27,7 +27,7 @@ The Android application includes:
   passphrase once. The saved copy works automatically on reconnect. Keep another
   way into your server because generated keys cannot be exported or restored
   after device loss, uninstall or clearing app data.
-- **Settings → Terminal** opens terminal appearance, the gesture guide and integration options. **Settings → About & legal** includes Version, licenses and the Apple app link.
+- **Settings → Terminal** opens terminal appearance, the gesture guide and integration options. **Settings → Version** shows the app version, build and Tailscale version. **About & legal** includes licenses and the Apple app link.
 - **Settings → Terminal → SSH compression** is on by default for all hosts.
   New Terminal, Files and Herdr connections use compression after sign-in if
   the server supports it. Changing the switch leaves open connections alone.
@@ -87,7 +87,7 @@ The Android product-fidelity rules and the iOS-to-Android review backlog are in 
 
 The published application ID is `cc.galaxnet.novascale`.
 
-In the Play edition, open **Settings → About & legal → Feedback** to rate
+In the Play edition, open **Settings → Feedback** to rate
 NovaScale on Google Play or send feedback by email. The email draft has
 no attachments or session details. After using SSH, Files, Herdr Remote,
 Herdr Core or Remote Desktop on two different days, Free and Pro users may

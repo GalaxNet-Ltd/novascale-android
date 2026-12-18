@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.core.view.allViews
+import cc.galaxnet.novascale.BuildConfig
 import cc.galaxnet.novascale.MainActivity
 import cc.galaxnet.novascale.NovaScaleApplication
 import cc.galaxnet.novascale.R
@@ -122,12 +123,30 @@ internal object SettingsUiChecks {
 
         row(R.string.file_previews)
         row(R.string.app_language)
-        open(R.string.open_source)
+        awaitNode("app version and build", scroll = true) { node ->
+            node.config.getOrNull(SemanticsProperties.Text)?.any {
+                it.text == "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+            } == true
+        }
         open(R.string.versions_title, scroll = false)
         locate(R.string.version_app, scroll = false)
+        locate(R.string.version_build)
         locate(R.string.version_tailscale)
         open(R.string.action_back)
         row(R.string.versions_title, scroll = false)
+        open(R.string.versions_title, scroll = false)
+        locate(R.string.version_app, scroll = false)
+        back()
+        row(R.string.versions_title, scroll = false)
+        if (!BuildConfig.COMMUNITY_BUILD) {
+            // These strings exist only in the Play source set.
+            for (name in listOf("review_on_play", "review_email")) {
+                val id = labels.resources.getIdentifier(name, "string", app.packageName)
+                check(id != 0)
+                row(id)
+            }
+        }
+        open(R.string.open_source)
         open(R.string.application_license)
         awaitNode("packaged license", scroll = false) { node ->
             node.config.getOrNull(SemanticsProperties.Text)?.any { "Version 2.0, January 2004" in it.text } == true
@@ -139,7 +158,7 @@ internal object SettingsUiChecks {
             node.config.getOrNull(SemanticsProperties.Text)?.any { "# Third-party notices" in it.text } == true
         }
         val modules = app.assets.list("legal/play-review").orEmpty().toSet()
-        check(modules == if (community) emptySet() else setOf("review", "core-common"))
+        check(modules == if (BuildConfig.COMMUNITY_BUILD) emptySet() else setOf("review", "core-common"))
         for (module in modules) {
             fun read(name: String) = app.assets.open("legal/play-review/$module/$name").use { it.readBytes() }
             val license = read("LICENSE")

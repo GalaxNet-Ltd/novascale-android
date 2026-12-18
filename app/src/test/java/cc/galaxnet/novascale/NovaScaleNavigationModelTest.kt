@@ -21,7 +21,6 @@ class NovaScaleNavigationModelTest {
         val model = NovaScaleNavigationModel()
         val parents = listOf(
             AppDestination.TerminalAppearance to AppDestination.TerminalSettings,
-            AppDestination.Versions to AppDestination.Source,
         ) + PackagedLegalDocument.entries.map { AppDestination.LegalDocument(it) to AppDestination.Source }
         for ((child, parent) in parents) {
             model.open(AppSection.SETTINGS, child)
@@ -31,6 +30,7 @@ class NovaScaleNavigationModelTest {
             assertNull(parent.settingsParent())
         }
         assertNull(AppDestination.BackgroundSettings.settingsParent())
+        assertNull(AppDestination.Versions.settingsParent())
     }
 
     @Test

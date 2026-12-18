@@ -398,11 +398,11 @@ native convention.
 
 ### Settings menu alignment
 
-- Use four groups on the root. Show the one edition row for the installed
+- On the Settings root, show one edition row for the installed
   build, then Network (Tailnets, Local Proxy), SSH & sessions (SSH Keys,
   Terminal, Background & notifications) and App (File previews, App language,
-  About & legal). Keep switches on child screens. Show debug controls last
-  and only in debug builds.
+  Version, About & legal). Play adds Feedback below App. Keep switches on
+  child screens. Show debug controls last and only in debug builds.
 - App language offers System default, English, Simplified Chinese and
   Traditional Chinese. Android 13+ shares the system app-language setting. Older
   versions use DataStore and a localized UI context without restarting sessions.
@@ -414,11 +414,11 @@ native convention.
   integration behavior. Background & notifications separates session
   retention, service status and battery settings from alerts and permission.
   Opening this screen or enabling retention never requests alert permission.
-- Back and Up return from Terminal appearance to Terminal and from Version
-  or a packaged document to About & legal. Restore the parent list position
-  and keyboard focus. Preserve each tab's destination on tab changes.
-- In the Play edition, About & legal groups two independent external actions
-  under Feedback. Open the Play listing for ratings and the email app for
+- Back and Up return from Version to Settings, from Terminal appearance to
+  Terminal and from packaged documents to About & legal. Restore the parent
+  list position and keyboard focus. Preserve each tab's destination on tab changes.
+- In the Play edition, Settings → Feedback groups two independent external
+  actions. Open the Play listing for ratings and the email app for
   feedback. Keep both available to everyone, including Free and Pro users.
   Leave the Google Play review card unchanged and skip any sentiment survey.
 
@@ -429,8 +429,9 @@ native convention.
   an absent user profile is explicitly unavailable, never inferred from peers.
 - Control server and logout/connect actions live inside Tailnet details and use
   the shared icon/menu layout. Back from Control server returns to details.
-- About & legal includes Version, showing app version/build from BuildConfig and the
-  upstream Tailscale version derived at build time from the pinned Go module.
+- Settings → Version shows the app version and build number from BuildConfig
+  directly on the row. Open it to see both values and the upstream Tailscale
+  version derived at build time from the pinned Go module.
 
 Home uses Hosts/Sessions inner tabs. Connection details live in the top-right toolbar, using a progress indicator while starting and a semantic status tint with an accessible connection label. Signed-out Hosts provides a login introduction. Live peer counts use “Online: N Nodes”; there is no manual Refresh button.
 

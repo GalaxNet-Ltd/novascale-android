@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cc.galaxnet.novascale.billing.DebugProControls
 import cc.galaxnet.novascale.billing.PaywallState
+import cc.galaxnet.novascale.review.ReviewSettings
 import cc.galaxnet.novascale.terminalfeature.ServicePhase
 import cc.galaxnet.novascale.terminalfeature.TerminalGestureGuide
 import cc.galaxnet.novascale.ui.NovaActionRow
@@ -156,8 +157,14 @@ internal fun SettingsScreen(
             SettingsDivider()
             LanguageSettings(preferences)
             SettingsDivider()
+            SettingsDestinationRow(
+                R.string.versions_title, NovaIcons.Version, colors.statusInfo,
+                "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            ) { onOpen(AppDestination.Versions) }
+            SettingsDivider()
             SettingsDestinationRow(R.string.open_source, NovaIcons.Info, colors.textSecondary) { onOpen(AppDestination.Source) }
         }
+        ReviewSettings()
         if (BuildConfig.DEBUG) {
             SettingsGroup(R.string.section_debug) {
                 NovaActionRow(

@@ -12,15 +12,17 @@ which terminal and file operations count. The Herdr Remote `--ui`, Herdr
 Core and `scripts/test-desktop.py` fixtures use a controlled clock and
 count completion callbacks without invoking Play.
 
-- On Play debug, open **Settings → About & legal → Feedback**. Verify both
+- On Play debug, open **Settings → Feedback**. Verify both
   actions with touch and a keyboard. Rate opens the listing for
   `cc.galaxnet.novascale`, with an HTTPS fallback when the Play app is absent.
   Email opens an empty draft to the support address. With no email handler,
   the address should be selectable. Test English and both Chinese locales.
   Community must omit the group and Play review dependency.
-- The `settings-ui` fixture opens Third-party notices and checks the Play
-  SDK notice files. In the Play APK, compare each `LICENSE`,
-  `third_party_licenses.txt` and `third_party_licenses.json` in
+- The `settings-ui` fixture checks the version and build on the Settings root,
+  opens Version and tests both Back and Up. It checks the two Play feedback
+  actions, opens Third-party notices and checks the Play SDK notice files.
+  In the Play APK, compare each `LICENSE`, `third_party_licenses.txt` and
+  `third_party_licenses.json` in
   `assets/legal/play-review/{review,core-common}/` with its resolved AAR.
   Community should contain neither directory.
 - Automatic requests are disabled on debug builds. Use a separate eligible
@@ -289,10 +291,13 @@ The fixture uses isolated metadata and no checkout. It tests concurrent group
 admission, actual profile schema migration, grandfathering, paid-only selection,
 free selection/replacement, Room usage persistence and debug controls. It also
 checks the usage panel while a controlled clock advances through a partial visit,
-inactive time, the 30-second charge and Free/Pro switches. The live
-Herdr UI fixture additionally injects a free usage manager and controlled clock
-while using the real local SSH/Herdr bridge, verifying retained visit IDs across
-screen detach and transport recovery, and a new ID after explicit close.
+inactive time, the 30-second charge and Free/Pro switches. It selects Free
+with the debug controls and uses separate Room databases for the shared
+Herdr and Remote Desktop allowances. It checks the last reservation, both
+limit messages, continued access with Pro, switching back to Free and a new
+local day. The live Herdr UI fixture uses a Free usage manager, a controlled
+clock and a real local SSH/Herdr bridge. It checks that detach and transport
+recovery keep the visit ID and that explicit close starts a new visit on reattach.
 
 ## Multiple saved tailnets
 

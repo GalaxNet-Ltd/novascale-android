@@ -153,6 +153,7 @@ internal object ProEnforcementChecks {
             click(test, context.getString(R.string.pro_debug_default))
             await("Default: ${manager.state.value}") { manager.state.value.debugPro == null }
             check(!manager.state.value.pro)
+            checkVisitLimits(test, manager)
         } catch (failure: Exception) {
             test.uiAutomation.takeScreenshot()?.let { bitmap ->
                 java.io.File(context.cacheDir, "pro-enforcement-failure.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
@@ -163,6 +164,98 @@ internal object ProEnforcementChecks {
             withContext(NonCancellable) { overrides.write(previousOverride) }
             scope.cancel(); profilesDb.close(); groupsDb.close()
             names.forEach(context::deleteDatabase)
+        }
+    }
+
+    /** Use the same chips and upgrade sheets as Settings, with two isolated Room databases. */
+    private suspend fun checkVisitLimits(test: Instrumentation, manager: PaywallManager) {
+        val context = test.targetContext
+        fun select(label: Int, value: Boolean?) {
+            click(test, context.getString(label))
+            await(context.getString(label)) { manager.state.value.debugPro == value }
+        }
+        suspend fun blocked(feature: ProFeature, start: suspend () -> String) {
+            val failure = runCatching { start() }.exceptionOrNull()
+            check(failure is ProLimitReached && failure.feature == feature)
+            check(manager.request.value == PaywallRequest(feature, 3))
+            val message = if (feature == ProFeature.HERDR_VISITS) R.string.pro_herdr_limit else R.string.pro_desktop_limit
+            awaitText(test, context.getString(message))
+            click(test, context.getString(R.string.pro_later))
+            await("Dismiss $feature") { manager.request.value == null }
+        }
+        val day = AtomicLong(100)
+        val clock = AtomicLong(0)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val stores = mutableMapOf<String, RoomHerdrUsageStore>()
+        fun meter(feature: ProFeature): HerdrUsageManager {
+            val name = "visits-$feature-${UUID.randomUUID()}.db"
+            val store = RoomHerdrUsageStore(context, name)
+            stores[name] = store
+            return HerdrUsageManager(store, manager, scope, day::get, clock::get, feature)
+        }
+        suspend fun charge(usage: HerdrUsageManager, id: String, before: Int) {
+            usage.setActive(id, true)
+            clock.addAndGet(29_999)
+            usage.tick()
+            check(usage.state.value.let { it.used == before && it.reserved == 1 && it.partialMs == 29_999L })
+            clock.incrementAndGet()
+            usage.tick()
+            check(usage.state.value.let { it.used == before + 1 && it.reserved == 0 && it.partialMs == 0L })
+            usage.end(id)
+        }
+        suspend fun checkCap(herdr: HerdrUsageManager, desktop: HerdrUsageManager) {
+            blocked(ProFeature.HERDR_VISITS) { herdr.reserve("tui-next") }
+            blocked(ProFeature.HERDR_VISITS) { herdr.reserve("core-existing") }
+            blocked(ProFeature.HERDR_VISITS) { herdr.reserveCreation() }
+            blocked(ProFeature.DESKTOP_VISITS) { desktop.reserve("desktop") }
+        }
+        try {
+            select(R.string.pro_debug_free, false)
+            val herdr = meter(ProFeature.HERDR_VISITS)
+            val desktop = meter(ProFeature.DESKTOP_VISITS)
+            charge(herdr, herdr.reserve("tui-first"), 0)
+            val created = herdr.reserveCreation()
+            check(herdr.bindIdentity(created, "core-created"))
+            charge(herdr, created, 1)
+            val last = herdr.reserve("tui-last")
+            blocked(ProFeature.HERDR_VISITS) { herdr.reserveCreation() }
+            check(herdr.reserve("tui-last") == last)
+            charge(herdr, last, 2)
+            desktop.tick()
+            check(desktop.state.value.remaining == 3)
+            repeat(3) { charge(desktop, desktop.reserve("desktop"), it) }
+            checkCap(herdr, desktop)
+
+            select(R.string.pro_debug_pro, true)
+            val proCore = herdr.reserveCreation()
+            check(herdr.bindIdentity(proCore, "core-pro"))
+            val visits = listOf(herdr to herdr.reserve("tui-pro"), herdr to proCore, desktop to desktop.reserve("desktop"))
+            for ((meter, id) in visits) meter.setActive(id, true)
+            clock.addAndGet(31_000)
+            for ((meter, _) in visits) {
+                meter.tick()
+                check(meter.state.value.let { it.used == 3 && it.reserved == 0 && it.activeVisits > 0 })
+            }
+            select(R.string.pro_debug_free, false)
+            checkCap(herdr, desktop)
+            clock.addAndGet(31_000)
+            for ((meter, id) in visits) {
+                meter.end(id)
+                check(meter.state.value.used == 3)
+            }
+            day.incrementAndGet()
+            for (meter in listOf(herdr, desktop)) {
+                meter.tick()
+                check(meter.state.value.let { it.used == 0 && it.remaining == 3 && it.partialMs == 0L })
+                meter.end(meter.reserve("next-day"))
+            }
+            select(R.string.pro_debug_default, null)
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+            for ((name, store) in stores) {
+                store.close()
+                context.deleteDatabase(name)
+            }
         }
     }
 
